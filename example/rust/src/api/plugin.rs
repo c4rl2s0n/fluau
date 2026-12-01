@@ -261,7 +261,6 @@ pub fn call_plugin(
 #[derive(Clone, Debug)]
 pub struct HostApiInfo {
     pub id: String,
-    pub path: String,
     pub summary: String,
 }
 
@@ -272,7 +271,6 @@ pub fn list_host_api_info() -> Vec<HostApiInfo> {
         .into_iter()
         .map(|e| HostApiInfo {
             id: e.id,
-            path: e.path,
             summary: e.summary,
         })
         .collect()

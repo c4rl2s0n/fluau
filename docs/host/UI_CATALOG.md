@@ -103,7 +103,7 @@ Full app (HostAPIs + UI in one call — skip `register_ui_catalog`):
 
 ```rust
 fluau::setup(SetupOptions {
-    host_apis: vec![/* HostApiEntry::new(...).intent(...).constraint(...) */],
+    host_apis: vec![/* host_db_api_entry().intent(...).constraint(...) */],
     ui_setup: Some(crate::lua_engine::setup_lua_api),
 })?;
 ```

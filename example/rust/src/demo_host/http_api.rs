@@ -12,8 +12,7 @@ use fluau::{PermissionGate, PermissionUse};
 use super::types::{HttpRequestOpts, HttpResponse};
 
 #[host_module(
-    path = "http",
-    permission = "http",
+    id = "http",
     summary = "Outbound HTTP to allowlisted domains"
 )]
 pub trait HostHttp {

@@ -7,8 +7,7 @@ use fluau::Host;
 use fluau::PermissionGate;
 
 #[host_module(
-    path = "db",
-    permission = "db",
+    id = "db",
     summary = "Per-plugin key-value storage"
 )]
 pub trait HostDb {

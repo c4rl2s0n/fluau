@@ -1,6 +1,13 @@
 //! Emit Luau definition stubs from a HostApiModel.
 
-use super::model::{HostApiModel, HostMethod, LuauType};
+use super::model::{HostApiModel, HostMethod, HostModule, LuauType};
+use std::collections::BTreeMap;
+
+/// Nested tree node for `declare host: { … }` emission.
+enum HostNode {
+    Module(HostModule),
+    Branch(BTreeMap<String, HostNode>),
+}
 
 pub fn emit_luau(model: &HostApiModel) -> String {
     let mut out = String::new();
@@ -23,16 +30,70 @@ pub fn emit_luau(model: &HostApiModel) -> String {
     }
 
     out.push_str("declare host: {\n");
-    for module in &model.modules {
-        out.push_str(&format!("\t{}: {{\n", module.path));
-        for m in &module.methods {
-            out.push_str(&format!("\t\t{}: {},\n", m.lua_name, method_fn_type(m)));
-        }
-        out.push_str("\t},\n");
-    }
+    let tree = build_host_tree(&model.modules);
+    emit_tree(&mut out, &tree, 1);
     out.push_str("}\n");
 
     out
+}
+
+fn build_host_tree(modules: &[HostModule]) -> BTreeMap<String, HostNode> {
+    let mut root = BTreeMap::new();
+    for module in modules {
+        let segments: Vec<&str> = module
+            .id
+            .split('.')
+            .filter(|s| !s.is_empty())
+            .collect();
+        if segments.is_empty() {
+            continue;
+        }
+        insert_module(&mut root, &segments, module.clone());
+    }
+    root
+}
+
+fn insert_module(map: &mut BTreeMap<String, HostNode>, segments: &[&str], module: HostModule) {
+    let (first, rest) = segments.split_first().unwrap();
+    if rest.is_empty() {
+        map.insert((*first).to_string(), HostNode::Module(module));
+        return;
+    }
+    let entry = map
+        .entry((*first).to_string())
+        .or_insert_with(|| HostNode::Branch(BTreeMap::new()));
+    match entry {
+        HostNode::Branch(child) => insert_module(child, rest, module),
+        HostNode::Module(_) => {
+            // Id prefix collision (e.g. `data` and `data.sql`): keep leaf, drop nest.
+            // Emit still lists the leaf; nested sibling is skipped.
+        }
+    }
+}
+
+fn emit_tree(out: &mut String, map: &BTreeMap<String, HostNode>, indent: usize) {
+    let pad = "\t".repeat(indent);
+    for (key, node) in map {
+        match node {
+            HostNode::Module(module) => {
+                out.push_str(&format!("{pad}{key}: {{\n"));
+                let inner = "\t".repeat(indent + 1);
+                for m in &module.methods {
+                    out.push_str(&format!(
+                        "{inner}{}: {},\n",
+                        m.lua_name,
+                        method_fn_type(m)
+                    ));
+                }
+                out.push_str(&format!("{pad}}},\n"));
+            }
+            HostNode::Branch(child) => {
+                out.push_str(&format!("{pad}{key}: {{\n"));
+                emit_tree(out, child, indent + 1);
+                out.push_str(&format!("{pad}}},\n"));
+            }
+        }
+    }
 }
 
 fn method_line(m: &HostMethod, as_class_method: bool) -> String {
@@ -69,4 +130,49 @@ fn method_fn_type(m: &HostMethod) -> String {
         other => other.to_luau(),
     };
     format!("({params}) -> {ret}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stub_gen::model::HostMethod;
+
+    #[test]
+    fn emit_nests_dotted_ids() {
+        let model = HostApiModel {
+            modules: vec![
+                HostModule {
+                    id: "data.sql".into(),
+                    methods: vec![HostMethod {
+                        lua_name: "query".into(),
+                        params: vec![],
+                        ret: LuauType::Nil,
+                    }],
+                },
+                HostModule {
+                    id: "data.postgres".into(),
+                    methods: vec![HostMethod {
+                        lua_name: "exec".into(),
+                        params: vec![],
+                        ret: LuauType::Nil,
+                    }],
+                },
+                HostModule {
+                    id: "log".into(),
+                    methods: vec![HostMethod {
+                        lua_name: "info".into(),
+                        params: vec![("message".into(), LuauType::String)],
+                        ret: LuauType::Nil,
+                    }],
+                },
+            ],
+            ..Default::default()
+        };
+        let out = emit_luau(&model);
+        assert!(out.contains("data: {"), "{out}");
+        assert!(out.contains("sql: {"), "{out}");
+        assert!(out.contains("postgres: {"), "{out}");
+        assert!(out.contains("log: {"), "{out}");
+        assert!(!out.contains("data.sql:"), "{out}");
+    }
 }

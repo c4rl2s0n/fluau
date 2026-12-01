@@ -42,7 +42,7 @@ pub fn init_app() {
 ```rust
 // Called from #[frb(init)] during RustLib.init(), or an equivalent Once guard.
 fluau::setup(SetupOptions {
-    host_apis: vec![/* HostApiEntry::new(...).intent(...).constraint(...) */],
+    host_apis: vec![/* host_db_api_entry().intent(...).constraint(...) */],
     ui_setup: Some(crate::lua_engine::setup_lua_api),
 })?;
 ```

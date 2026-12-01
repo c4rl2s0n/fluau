@@ -96,8 +96,8 @@ mod tests {
     fn setup_rejects_duplicate_api_ids() {
         let err = setup(SetupOptions {
             host_apis: vec![
-                HostApiEntry::new("db", "db", "a", noop_install),
-                HostApiEntry::new("db", "db", "b", noop_install),
+                HostApiEntry::new("db", "a", noop_install),
+                HostApiEntry::new("db", "b", noop_install),
             ],
             ui_setup: None,
         })
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn setup_rejects_duplicate_intent_subs() {
         let err = setup(SetupOptions {
-            host_apis: vec![HostApiEntry::new("db", "db", "db", noop_install)
+            host_apis: vec![HostApiEntry::new("db", "db", noop_install)
                 .intent("set", noop_intent)
                 .intent("set", noop_intent)],
             ui_setup: None,
@@ -121,9 +121,9 @@ mod tests {
     fn setup_rejects_cross_entry_intent_collision() {
         let err = setup(SetupOptions {
             host_apis: vec![
-                HostApiEntry::new("db", "db", "db", noop_install).intent("set", noop_intent),
+                HostApiEntry::new("db", "db", noop_install).intent("set", noop_intent),
                 // Empty sub on "db.set" would require id "db.set" — use overlapping resolve:
-                HostApiEntry::new("db.set", "x", "x", noop_install).root_intent(noop_intent),
+                HostApiEntry::new("db.set", "x", noop_install).root_intent(noop_intent),
             ],
             ui_setup: None,
         })
@@ -135,10 +135,10 @@ mod tests {
     fn setup_prefixes_intent_subs() {
         setup(SetupOptions {
             host_apis: vec![
-                HostApiEntry::new("db", "db", "db", noop_install)
+                HostApiEntry::new("db", "db", noop_install)
                     .intent("set", noop_intent)
                     .intent("get", noop_intent),
-                HostApiEntry::new("http", "http", "http", noop_install).root_intent(noop_intent),
+                HostApiEntry::new("http", "http", noop_install).root_intent(noop_intent),
             ],
             ui_setup: None,
         })

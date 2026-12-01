@@ -507,7 +507,6 @@ pub fn call_plugin(
 #[derive(Clone, Debug)]
 pub struct HostApiInfo {
     pub id: String,
-    pub path: String,
     pub summary: String,
 }
 
@@ -517,7 +516,6 @@ pub fn list_host_api_info() -> Vec<HostApiInfo> {
         .into_iter()
         .map(|e| HostApiInfo {
             id: e.id,
-            path: e.path,
             summary: e.summary,
         })
         .collect()
@@ -622,7 +620,7 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
   @override
   List<HostApiInfoDto> listHostApiInfo() => frb
       .listHostApiInfo()
-      .map((i) => HostApiInfoDto(id: i.id, path: i.path, summary: i.summary))
+      .map((i) => HostApiInfoDto(id: i.id, summary: i.summary))
       .toList();
 }
 

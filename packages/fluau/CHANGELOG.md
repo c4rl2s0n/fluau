@@ -1,3 +1,8 @@
+## 0.1.16
+
+- **Breaking:** `HostApiInfoDto` drops `path` (id is grant key and Lua path).
+- Align with crates.io `fluau` 0.1.4 / `host_*_api_entry()` HostAPI registration.
+
 ## 0.1.15
 
 - Skills/docs: `SetupOptions` is `host_apis` + `ui_setup`; intents, constraint

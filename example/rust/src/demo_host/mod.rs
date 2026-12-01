@@ -10,33 +10,18 @@ pub mod http_client;
 pub mod log_api;
 pub mod types;
 
-use fluau::mlua::{Lua, Result as LuaResult, Table};
 use fluau::{
-    setup, Host, HostApiEntry, IntentOutcome, PermissionGate, PermissionUse, SessionGrants,
-    SetupOptions,
+    setup, IntentOutcome, PermissionGate, PermissionUse, SessionGrants, SetupOptions,
 };
 use serde_json::{json, Value};
 use std::sync::Once;
 
-use crypto_api::{HostCrypto, HOSTCRYPTO_PERMISSION_ID, HOSTCRYPTO_SUMMARY};
-use db_api::{HostDb, HOSTDB_PERMISSION_ID, HOSTDB_SUMMARY};
-use http_api::{HostHttp, HOSTHTTP_PERMISSION_ID, HOSTHTTP_SUMMARY};
-use log_api::{HostLog, HOSTLOG_PERMISSION_ID, HOSTLOG_SUMMARY};
+use crypto_api::host_crypto_api_entry;
+use db_api::host_db_api_entry;
+use http_api::host_http_api_entry;
+use log_api::host_log_api_entry;
 
 static INIT: Once = Once::new();
-
-fn install_db(root: &Table, host: Host, lua: &Lua) -> LuaResult<()> {
-    HostDb::install_into(root, host, lua)
-}
-fn install_http(root: &Table, host: Host, lua: &Lua) -> LuaResult<()> {
-    HostHttp::install_into(root, host, lua)
-}
-fn install_crypto(root: &Table, host: Host, lua: &Lua) -> LuaResult<()> {
-    HostCrypto::install_into(root, host, lua)
-}
-fn install_log(root: &Table, host: Host, lua: &Lua) -> LuaResult<()> {
-    HostLog::install_into(root, host, lua)
-}
 
 fn http_domain_checker(constraints: &Value, ctx: &Value) -> Result<(), String> {
     let url = ctx.get("url").and_then(|u| u.as_str()).unwrap_or("");
@@ -154,36 +139,16 @@ fn cleanup_http(plugin_id: &str) {
 pub fn setup_example_runtime() -> Result<(), String> {
     setup(SetupOptions {
         host_apis: vec![
-            HostApiEntry::new(
-                HOSTDB_PERMISSION_ID,
-                HOSTDB_PERMISSION_ID,
-                HOSTDB_SUMMARY,
-                install_db,
-            )
-            .intent("set", intent_db_set)
-            .intent("get", intent_db_get),
-            HostApiEntry::new(
-                HOSTHTTP_PERMISSION_ID,
-                HOSTHTTP_PERMISSION_ID,
-                HOSTHTTP_SUMMARY,
-                install_http,
-            )
-            .constraint(http_domain_checker)
-            .root_intent(intent_http)
-            .prepare(prepare_http)
-            .cleanup(cleanup_http),
-            HostApiEntry::new(
-                HOSTCRYPTO_PERMISSION_ID,
-                HOSTCRYPTO_PERMISSION_ID,
-                HOSTCRYPTO_SUMMARY,
-                install_crypto,
-            ),
-            HostApiEntry::new(
-                HOSTLOG_PERMISSION_ID,
-                HOSTLOG_PERMISSION_ID,
-                HOSTLOG_SUMMARY,
-                install_log,
-            ),
+            host_db_api_entry()
+                .intent("set", intent_db_set)
+                .intent("get", intent_db_get),
+            host_http_api_entry()
+                .constraint(http_domain_checker)
+                .root_intent(intent_http)
+                .prepare(prepare_http)
+                .cleanup(cleanup_http),
+            host_crypto_api_entry(),
+            host_log_api_entry(),
         ],
         ui_setup: Some(crate::lua_engine::setup_lua_api),
     })

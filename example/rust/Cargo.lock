@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "fluau"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "cc",
  "fluau_macros",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "fluau_macros"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "proc-macro2",
  "quote",

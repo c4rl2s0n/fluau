@@ -117,11 +117,9 @@ class PluginResponseDto {
 class HostApiInfoDto {
   const HostApiInfoDto({
     required this.id,
-    required this.path,
     required this.summary,
   });
 
   final String id;
-  final String path;
   final String summary;
 }

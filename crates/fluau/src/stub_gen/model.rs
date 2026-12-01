@@ -30,8 +30,8 @@ pub struct HostUserDataDef {
 
 #[derive(Debug, Clone)]
 pub struct HostModule {
-    /// Nested path under `host`, e.g. `"db"` or `"http"`.
-    pub path: String,
+    /// Host API id under `host`, e.g. `"db"` or dotted `"data.sql"`.
+    pub id: String,
     pub methods: Vec<HostMethod>,
 }
 

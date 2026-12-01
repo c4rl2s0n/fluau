@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.4
+
+- **Breaking:** Host API identity is a single `id` (grants + Lua path + stubs).
+  Drop `HostApiEntry.path` and macro `path`/`permission`. Prefer
+  `host_db_api_entry()` from `#[host_module]`. Dotted ids nest in install and
+  Luau stubs. `HostApiInfo` / Dart DTO no longer carry `path`.
+- Depends on `fluau_macros` 0.1.2.
+
 ## 0.1.3
 
 - **Breaking:** `SetupOptions` is now `host_apis` + `ui_setup` only. Intent

@@ -87,17 +87,15 @@ List<HostApiInfo> listHostApiInfo() =>
 /// Summaries of registered host APIs for grant UI.
 class HostApiInfo {
   final String id;
-  final String path;
   final String summary;
 
   const HostApiInfo({
     required this.id,
-    required this.path,
     required this.summary,
   });
 
   @override
-  int get hashCode => id.hashCode ^ path.hashCode ^ summary.hashCode;
+  int get hashCode => id.hashCode ^ summary.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -105,7 +103,6 @@ class HostApiInfo {
       other is HostApiInfo &&
           runtimeType == other.runtimeType &&
           id == other.id &&
-          path == other.path &&
           summary == other.summary;
 }
 

@@ -6,8 +6,7 @@ use fluau::Host;
 use fluau::PermissionGate;
 
 #[host_module(
-    path = "log",
-    permission = "log",
+    id = "log",
     summary = "Diagnostic logging to the host"
 )]
 pub trait HostLog {

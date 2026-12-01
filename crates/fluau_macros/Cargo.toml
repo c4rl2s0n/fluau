@@ -1,6 +1,6 @@
 [package]
 name = "fluau_macros"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Proc-macros for fluau host APIs (#[host_module], HostType, HostUserData)"
 license = "MIT"

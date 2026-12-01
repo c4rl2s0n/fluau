@@ -43,7 +43,7 @@ pub fn parse_directory(dir: impl AsRef<Path>) -> Result<HostApiModel, ParseError
     }
     model.types.sort_by(|a, b| a.name.cmp(&b.name));
     model.userdata.sort_by(|a, b| a.name.cmp(&b.name));
-    model.modules.sort_by(|a, b| a.path.cmp(&b.path));
+    model.modules.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(model)
 }
 
@@ -72,8 +72,8 @@ pub fn parse_source(src: &str) -> Result<HostApiModel, syn::Error> {
                 }
             }
             Item::Trait(t) => {
-                if let Some(path) = host_module_path(&t.attrs) {
-                    model.modules.push(parse_host_module(&t, &path)?);
+                if let Some(id) = host_module_id(&t.attrs) {
+                    model.modules.push(parse_host_module(&t, &id)?);
                 }
             }
             Item::Impl(im) => {
@@ -130,7 +130,7 @@ fn merge(into: &mut HostApiModel, from: HostApiModel) {
         }
     }
     for m in from.modules {
-        if !into.modules.iter().any(|x| x.path == m.path) {
+        if !into.modules.iter().any(|x| x.id == m.id) {
             into.modules.push(m);
         }
     }
@@ -183,7 +183,7 @@ fn serde_rename(attrs: &[Attribute]) -> Option<String> {
     None
 }
 
-fn parse_host_module(t: &syn::ItemTrait, path: &str) -> Result<HostModule, syn::Error> {
+fn parse_host_module(t: &syn::ItemTrait, id: &str) -> Result<HostModule, syn::Error> {
     let mut methods = Vec::new();
     for item in &t.items {
         let TraitItem::Fn(m) = item else { continue };
@@ -196,7 +196,7 @@ fn parse_host_module(t: &syn::ItemTrait, path: &str) -> Result<HostModule, syn::
         });
     }
     Ok(HostModule {
-        path: path.to_string(),
+        id: id.to_string(),
         methods,
     })
 }
@@ -329,21 +329,21 @@ fn has_path_attr(attrs: &[Attribute], name: &str) -> bool {
     attrs.iter().any(|a| a.path().is_ident(name))
 }
 
-fn host_module_path(attrs: &[Attribute]) -> Option<String> {
+fn host_module_id(attrs: &[Attribute]) -> Option<String> {
     for attr in attrs {
         if !attr.path().is_ident("host_module") {
             continue;
         }
-        let mut path = None;
+        let mut id = None;
         let _ = attr.parse_nested_meta(|meta| {
-            if meta.path.is_ident("path") {
+            if meta.path.is_ident("id") {
                 let value = meta.value()?;
                 let lit: syn::LitStr = value.parse()?;
-                path = Some(lit.value());
+                id = Some(lit.value());
             }
             Ok(())
         });
-        return path;
+        return id;
     }
     None
 }

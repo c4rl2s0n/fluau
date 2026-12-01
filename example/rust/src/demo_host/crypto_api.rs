@@ -13,8 +13,7 @@ use super::types::{
 };
 
 #[host_module(
-    path = "crypto",
-    permission = "crypto",
+    id = "crypto",
     summary = "Generic cryptographic primitives"
 )]
 pub trait HostCrypto {

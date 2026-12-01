@@ -93,7 +93,7 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
   @override
   List<HostApiInfoDto> listHostApiInfo() => frb
       .listHostApiInfo()
-      .map((i) => HostApiInfoDto(id: i.id, path: i.path, summary: i.summary))
+      .map((i) => HostApiInfoDto(id: i.id, summary: i.summary))
       .toList();
 }
 

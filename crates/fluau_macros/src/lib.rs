@@ -2,7 +2,7 @@
 //!
 //! - `#[derive(HostType)]` — serde↔Lua table conversions
 //! - `#[derive(HostUserData)]` — marker (methods via `#[host_userdata]`)
-//! - `#[host_module(path = "...")]` on traits — strips `#[lua]` and generates `install_into`
+//! - `#[host_module(id = "...")]` on traits — strips `#[lua]`, generates `install_into` + `api_entry`
 //! - `#[host_userdata]` on inherent impls — generates `mlua::UserData`
 
 use proc_macro::TokenStream;
@@ -49,24 +49,26 @@ pub fn derive_host_userdata(input: TokenStream) -> TokenStream {
     quote! {}.into()
 }
 
-/// Annotate a host module trait. Generates `install_into` default method.
+/// Annotate a host module trait. Generates `install_into` and `api_entry`.
 ///
 /// ```ignore
-/// #[host_module(path = "db")]
+/// #[host_module(id = "db", summary = "…")]
 /// pub trait HostDb {
 ///     #[lua(name = "get")]
 ///     fn get(&self, key: String) -> Option<String>;
 /// }
+/// // host_db_api_entry().intent("get", …)
 /// ```
+///
+/// Dotted ids (`data.sql`) nest under `host` with get-or-create parents.
 #[proc_macro_attribute]
 pub fn host_module(attr: TokenStream, item: TokenStream) -> TokenStream {
     let args = parse_macro_input!(attr as HostModuleArgs);
     let mut trait_item = parse_macro_input!(item as ItemTrait);
-    let path = args.path;
-    let permission = args.permission.unwrap_or_else(|| path.clone());
+    let id = args.id;
     let summary = args.summary.unwrap_or_default();
     let trait_name = trait_item.ident.clone();
-    let perm_const = format_ident!("{}_PERMISSION_ID", trait_name.to_string().to_uppercase());
+    let id_const = format_ident!("{}_ID", trait_name.to_string().to_uppercase());
     let summary_const = format_ident!("{}_SUMMARY", trait_name.to_string().to_uppercase());
 
     let mut install_bindings = Vec::new();
@@ -80,25 +82,45 @@ pub fn host_module(attr: TokenStream, item: TokenStream) -> TokenStream {
         install_bindings.push(binding);
     }
 
-    let path_segments: Vec<&str> = path.split('.').collect();
-    let install_table_code = if path_segments.len() == 1 {
-        let seg = path_segments[0];
+    let segments: Vec<&str> = id.split('.').filter(|s| !s.is_empty()).collect();
+    if segments.is_empty() {
+        return syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "host_module id must contain at least one path segment",
+        )
+        .to_compile_error()
+        .into();
+    }
+    let last = segments[segments.len() - 1];
+    let parents = &segments[..segments.len() - 1];
+
+    let walk_parents = parents.iter().map(|seg| {
         quote! {
-            let __mod = lua.create_table()?;
-            #(#install_bindings)*
-            root.set(#seg, __mod)?;
+            {
+                let __next: ::fluau::mlua::Value = __cur.get(#seg)?;
+                __cur = match __next {
+                    ::fluau::mlua::Value::Table(__t) => __t,
+                    ::fluau::mlua::Value::Nil => {
+                        let __t = lua.create_table()?;
+                        __cur.set(#seg, __t.clone())?;
+                        __t
+                    }
+                    _ => {
+                        return ::std::result::Result::Err(::fluau::mlua::Error::runtime(
+                            ::std::format!(
+                                "host.{} conflict: intermediate {:?} is not a table",
+                                #id,
+                                #seg
+                            ),
+                        ));
+                    }
+                };
+            }
         }
-    } else {
-        // Nested path support (rare for phase 1)
-        quote! {
-            let __mod = lua.create_table()?;
-            #(#install_bindings)*
-            root.set(#path, __mod)?;
-        }
-    };
+    });
 
     let install_fn: TraitItem = parse_quote! {
-        /// Install this module under `host.<path>`.
+        /// Install this module under `host.<id>` (dotted ids nest with get-or-create).
         fn install_into(
             root: &::fluau::mlua::Table,
             host: Self,
@@ -107,20 +129,54 @@ pub fn host_module(attr: TokenStream, item: TokenStream) -> TokenStream {
         where
             Self: ::std::clone::Clone + ::std::marker::Send + ::std::marker::Sync + 'static,
         {
-            #install_table_code
+            let __mod = lua.create_table()?;
+            #(#install_bindings)*
+            let mut __cur = root.clone();
+            #(#walk_parents)*
+            __cur.set(#last, __mod)?;
             Ok(())
         }
     };
     trait_item.items.push(install_fn);
 
+    // Free fn (not a trait method): `HostDb::api_entry()` needs UFCS; `host_db_api_entry()` does not.
+    let entry_fn_name = format_ident!("{}_api_entry", to_snake_case(&trait_name.to_string()));
+
     TokenStream::from(quote! {
         #trait_item
 
-        /// Permission id for this host module (manifest / grant key).
-        pub const #perm_const: &str = #permission;
+        /// Host API id (manifest / grant key / Lua path under `host`).
+        pub const #id_const: &str = #id;
         /// Short summary for grant UI.
         pub const #summary_const: &str = #summary;
+
+        /// Build a [`::fluau::HostApiEntry`] for [`#trait_name`] (chain `.intent` / `.constraint` / …).
+        pub fn #entry_fn_name() -> ::fluau::HostApiEntry {
+            fn install(
+                root: &::fluau::mlua::Table,
+                host: ::fluau::Host,
+                lua: &::fluau::mlua::Lua,
+            ) -> ::fluau::mlua::Result<()> {
+                <::fluau::Host as #trait_name>::install_into(root, host, lua)
+            }
+            ::fluau::HostApiEntry::new(#id_const, #summary_const, install)
+        }
     })
+}
+
+fn to_snake_case(name: &str) -> String {
+    let mut out = String::new();
+    for (i, ch) in name.chars().enumerate() {
+        if ch.is_uppercase() {
+            if i > 0 {
+                out.push('_');
+            }
+            out.extend(ch.to_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// Annotate an inherent impl to expose methods as mlua UserData.
@@ -154,28 +210,28 @@ pub fn host_userdata(_attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 struct HostModuleArgs {
-    path: String,
-    permission: Option<String>,
+    id: String,
     summary: Option<String>,
 }
 
 impl syn::parse::Parse for HostModuleArgs {
     fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
-        let mut path = None;
-        let mut permission = None;
+        let mut id = None;
         let mut summary = None;
         while !input.is_empty() {
             let ident: Ident = input.parse()?;
             input.parse::<syn::Token![=]>()?;
-            if ident == "path" {
+            if ident == "id" {
                 let lit: LitStr = input.parse()?;
-                path = Some(lit.value());
-            } else if ident == "permission" {
-                let lit: LitStr = input.parse()?;
-                permission = Some(lit.value());
+                id = Some(lit.value());
             } else if ident == "summary" {
                 let lit: LitStr = input.parse()?;
                 summary = Some(lit.value());
+            } else if ident == "path" || ident == "permission" {
+                return Err(syn::Error::new(
+                    ident.span(),
+                    "host_module no longer accepts path/permission; use id = \"...\" (grants + Lua path)",
+                ));
             } else {
                 return Err(syn::Error::new(ident.span(), "unknown host_module arg"));
             }
@@ -184,8 +240,7 @@ impl syn::parse::Parse for HostModuleArgs {
             }
         }
         Ok(HostModuleArgs {
-            path: path.ok_or_else(|| input.error("host_module requires path = \"...\""))?,
-            permission,
+            id: id.ok_or_else(|| input.error("host_module requires id = \"...\""))?,
             summary,
         })
     }

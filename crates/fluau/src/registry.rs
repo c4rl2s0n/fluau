@@ -416,7 +416,7 @@ mod tests {
         api_registry::clear_host_apis();
         let entries = ids
             .iter()
-            .map(|id| HostApiEntry::new(*id, *id, *id, noop_install))
+            .map(|id| HostApiEntry::new(*id, *id, noop_install))
             .collect();
         api_registry::set_host_apis(entries).unwrap();
     }
