@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.3
+
+- **Breaking:** `SetupOptions` is now `host_apis` + `ui_setup` only. Intent
+  handlers, constraint checkers, and session prepare/cleanup attach to each
+  `HostApiEntry` via builder (`.intent` / `.root_intent` / `.constraint` /
+  `.prepare` / `.cleanup`). Intent sub-ids are prefixed with the API id at
+  setup (`set` → `db.set`); empty sub / `root_intent` registers the bare id.
+  Duplicate API ids or resolved intent types fail loud.
+- Session prepare/cleanup are ordered fan-out lists (`push_session_*`,
+  cleared by `setup`); per-entry hooks replace multiplexing in the app.
+- Depends on `fluau_macros` 0.1.1 (`#[host_module]` expands to `fluau::mlua`).
+
 ## 0.1.2
 
 - Session-scoped UI action registry: Lua callback props may be functions;

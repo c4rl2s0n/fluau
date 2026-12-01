@@ -12,13 +12,13 @@ if [[ "${1:-}" == "--allow-dirty" ]]; then
   EXTRA+=(--allow-dirty)
 fi
 
-echo "==> Publishing fluau_macros 0.1.0"
+echo "==> Publishing fluau_macros 0.1.1"
 (cd "$ROOT/crates/fluau_macros" && cargo publish "${EXTRA[@]}")
 
 echo "==> Waiting for crates.io index…"
 sleep 15
 
-echo "==> Publishing fluau 0.1.0"
+echo "==> Publishing fluau 0.1.3"
 (cd "$ROOT/crates/fluau" && cargo publish "${EXTRA[@]}")
 
 echo "Done. https://crates.io/crates/fluau_macros  https://crates.io/crates/fluau"

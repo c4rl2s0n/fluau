@@ -20,19 +20,19 @@ pub fn derive_host_type(input: TokenStream) -> TokenStream {
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
     let expanded = quote! {
-        impl #impl_generics ::mlua::FromLua for #name #ty_generics #where_clause {
+        impl #impl_generics ::fluau::mlua::FromLua for #name #ty_generics #where_clause {
             fn from_lua(
-                value: ::mlua::Value,
-                lua: &::mlua::Lua,
-            ) -> ::mlua::Result<Self> {
-                use ::mlua::LuaSerdeExt;
+                value: ::fluau::mlua::Value,
+                lua: &::fluau::mlua::Lua,
+            ) -> ::fluau::mlua::Result<Self> {
+                use ::fluau::mlua::LuaSerdeExt;
                 lua.from_value(value)
             }
         }
 
-        impl #impl_generics ::mlua::IntoLua for #name #ty_generics #where_clause {
-            fn into_lua(self, lua: &::mlua::Lua) -> ::mlua::Result<::mlua::Value> {
-                use ::mlua::LuaSerdeExt;
+        impl #impl_generics ::fluau::mlua::IntoLua for #name #ty_generics #where_clause {
+            fn into_lua(self, lua: &::fluau::mlua::Lua) -> ::fluau::mlua::Result<::fluau::mlua::Value> {
+                use ::fluau::mlua::LuaSerdeExt;
                 lua.to_value(&self)
             }
         }
@@ -100,10 +100,10 @@ pub fn host_module(attr: TokenStream, item: TokenStream) -> TokenStream {
     let install_fn: TraitItem = parse_quote! {
         /// Install this module under `host.<path>`.
         fn install_into(
-            root: &::mlua::Table,
+            root: &::fluau::mlua::Table,
             host: Self,
-            lua: &::mlua::Lua,
-        ) -> ::mlua::Result<()>
+            lua: &::fluau::mlua::Lua,
+        ) -> ::fluau::mlua::Result<()>
         where
             Self: ::std::clone::Clone + ::std::marker::Send + ::std::marker::Sync + 'static,
         {
@@ -140,8 +140,8 @@ pub fn host_userdata(_attr: TokenStream, item: TokenStream) -> TokenStream {
     }
 
     let userdata_impl = quote! {
-        impl ::mlua::UserData for #self_ty {
-            fn add_methods<M: ::mlua::UserDataMethods<Self>>(methods: &mut M) {
+        impl ::fluau::mlua::UserData for #self_ty {
+            fn add_methods<M: ::fluau::mlua::UserDataMethods<Self>>(methods: &mut M) {
                 #(#method_regs)*
             }
         }
@@ -331,16 +331,16 @@ fn wrap_return(output: &ReturnType, ret_expr: proc_macro2::TokenStream) -> proc_
                     match #ret_expr {
                         ::std::result::Result::Ok(()) => Ok(()),
                         ::std::result::Result::Err(e) => {
-                            ::std::result::Result::Err(::mlua::Error::runtime(e))
+                            ::std::result::Result::Err(::fluau::mlua::Error::runtime(e))
                         }
                     }
                 }
             } else if is_result_type(ty) {
                 quote! {
                     match #ret_expr {
-                        ::std::result::Result::Ok(v) => ::mlua::IntoLua::into_lua(v, lua),
+                        ::std::result::Result::Ok(v) => ::fluau::mlua::IntoLua::into_lua(v, lua),
                         ::std::result::Result::Err(e) => {
-                            ::std::result::Result::Err(::mlua::Error::runtime(e))
+                            ::std::result::Result::Err(::fluau::mlua::Error::runtime(e))
                         }
                     }
                 }
@@ -352,7 +352,7 @@ fn wrap_return(output: &ReturnType, ret_expr: proc_macro2::TokenStream) -> proc_
             } else {
                 quote! {
                     let __v = #ret_expr;
-                    ::mlua::IntoLua::into_lua(__v, lua)
+                    ::fluau::mlua::IntoLua::into_lua(__v, lua)
                 }
             }
         }

@@ -29,7 +29,8 @@ pub mod stub_gen;
 
 #[cfg(feature = "runtime")]
 pub use host::{
-    Host, HostApiEntry, IntentHandler, IntentOutcome, PermissionGate, PermissionUse, SessionGrants,
+    resolve_intent_type, Host, HostApiEntry, IntentHandler, IntentOutcome, PermissionGate,
+    PermissionUse, SessionCleanupFn, SessionGrants, SessionPrepareFn,
 };
 #[cfg(feature = "runtime")]
 pub use registry::{
@@ -46,10 +47,10 @@ pub use actions::{
 };
 #[cfg(feature = "runtime")]
 pub use session::{
-    PluginResponse, SessionCleanupFn, SessionPrepareFn, call_plugin, plugin_on_event,
-    render_plugin, set_session_cleanup, set_session_prepare, start_plugin,
+    call_plugin, clear_session_hooks, plugin_on_event, push_session_cleanup,
+    push_session_prepare, render_plugin, set_session_cleanup, set_session_prepare, start_plugin,
     start_plugin_with_modules, start_registered_plugin, start_registered_plugin_with_grants,
-    stop_plugin,
+    stop_plugin, PluginResponse,
 };
 #[cfg(feature = "runtime")]
 pub use setup::{SetupOptions, setup};

@@ -34,8 +34,11 @@ and to `frb_version` in [`fluau.yaml`](FLUAU_YAML.md) when you set one.
 
 ## Runtime setup
 
-`fluau::setup(SetupOptions { ... })` is **Rust-only** — it is not FRB-exported
-and Dart never calls it. Call it once before starting plugin sessions.
+`fluau::setup(SetupOptions { host_apis, ui_setup })` is **Rust-only** — it is
+not FRB-exported and Dart never calls it. Call it once before starting plugin
+sessions. Intents, constraint checkers, and session prepare/cleanup attach to
+each `HostApiEntry` (see [Extending HostAPIs](EXTEND_HOST_API.md)); only the UI
+catalog stays process-level via `ui_setup`.
 
 **HostAPIs vs UI catalog stay separable.** HostAPIs change rarely; the UI module
 regenerates often. Prefer one `#[frb(init)]` with either:

@@ -4,7 +4,10 @@ pub mod api_registry;
 pub mod facade;
 pub mod permissions;
 
-pub use api_registry::{HostApiEntry, inject_granted, list_host_apis, register_host_api, set_host_apis};
+pub use api_registry::{
+    resolve_intent_type, HostApiEntry, inject_granted, list_host_apis, register_host_api,
+    set_host_apis,
+};
 pub use facade::Host;
 pub use permissions::{PermissionGate, PermissionUse, SessionGrants};
 
@@ -21,14 +24,23 @@ pub enum IntentOutcome {
 
 pub type IntentHandler = fn(plugin_id: &str, intent: &Value) -> Result<Option<IntentOutcome>, String>;
 
+/// Per-session prepare hook (after grants bind, before Lua VM creation).
+pub type SessionPrepareFn = fn(plugin_id: &str, grants: &SessionGrants) -> Result<(), String>;
+/// Per-session cleanup hook (when the plugin session stops).
+pub type SessionCleanupFn = fn(plugin_id: &str);
+
 lazy_static! {
     static ref INTENT_HANDLERS: Mutex<Vec<(String, IntentHandler)>> = Mutex::new(Vec::new());
 }
 
 /// Register an intent type handler (e.g. `"http"`, `"db.set"`). App-provided.
+///
+/// Fails if `intent_type` is already registered (no silent overwrite).
 pub fn register_intent_handler(intent_type: &str, handler: IntentHandler) -> Result<(), String> {
     let mut list = INTENT_HANDLERS.lock().map_err(|e| e.to_string())?;
-    list.retain(|(t, _)| t != intent_type);
+    if list.iter().any(|(t, _)| t == intent_type) {
+        return Err(format!("duplicate intent type registration: '{intent_type}'"));
+    }
     list.push((intent_type.to_string(), handler));
     Ok(())
 }

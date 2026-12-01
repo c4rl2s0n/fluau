@@ -12,9 +12,10 @@ Sandboxed Luau plugin runtime for Flutter hosts. Pair with the
 | `stub-gen` | Emit `host.d.luau` stubs from annotated HostAPI sources in `build.rs` |
 
 With `runtime`, this crate also re-exports **`mlua`** and **`serde_json`**
-(`fluau::mlua`, `fluau::serde_json`) so generated `lua_engine` (and HostAPIs)
-do not need separate Cargo entries for those crates. Prefer **0.1.2+** for
-that surface.
+(`fluau::mlua`, `fluau::serde_json`) so generated `lua_engine`, HostAPIs, and
+`#[host_module]` expansions do not need a direct `mlua` Cargo entry. Prefer
+**0.1.2+** for that surface. Register HostAPIs with `HostApiEntry::new(...).intent(...)`
+(intents/checkers/session hooks live on the entry; see docs).
 
 ## Usage
 

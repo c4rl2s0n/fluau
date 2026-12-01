@@ -19,24 +19,48 @@ use std::sync::{Arc, Mutex};
 
 lazy_static! {
     static ref SESSIONS: Mutex<HashMap<String, Lua>> = Mutex::new(HashMap::new());
-    /// Optional per-session prepare hook (e.g. sync HTTP allowlist from grants).
-    static ref SESSION_PREPARE: Mutex<Option<SessionPrepareFn>> = Mutex::new(None);
-    static ref SESSION_CLEANUP: Mutex<Option<SessionCleanupFn>> = Mutex::new(None);
+    /// Per-session prepare hooks (usually populated from [`HostApiEntry`] via [`crate::setup`]).
+    static ref SESSION_PREPARE: Mutex<Vec<SessionPrepareFn>> = Mutex::new(Vec::new());
+    static ref SESSION_CLEANUP: Mutex<Vec<SessionCleanupFn>> = Mutex::new(Vec::new());
 }
 
-pub type SessionPrepareFn =
-    fn(plugin_id: &str, grants: &host::SessionGrants) -> Result<(), String>;
-pub type SessionCleanupFn = fn(plugin_id: &str);
+pub use host::{SessionCleanupFn, SessionPrepareFn};
 
-pub fn set_session_prepare(f: SessionPrepareFn) -> Result<(), String> {
+/// Clear all session prepare/cleanup hooks (called from [`crate::setup`]).
+pub fn clear_session_hooks() {
+    if let Ok(mut slot) = SESSION_PREPARE.lock() {
+        slot.clear();
+    }
+    if let Ok(mut slot) = SESSION_CLEANUP.lock() {
+        slot.clear();
+    }
+}
+
+/// Append a prepare hook (order preserved; run after grants bind).
+pub fn push_session_prepare(f: SessionPrepareFn) -> Result<(), String> {
     let mut slot = SESSION_PREPARE.lock().map_err(|e| e.to_string())?;
-    *slot = Some(f);
+    slot.push(f);
     Ok(())
 }
 
+/// Append a cleanup hook (order preserved; run on session stop).
+pub fn push_session_cleanup(f: SessionCleanupFn) -> Result<(), String> {
+    let mut slot = SESSION_CLEANUP.lock().map_err(|e| e.to_string())?;
+    slot.push(f);
+    Ok(())
+}
+
+/// Replace prepare hooks with a single function (non-API / legacy use).
+pub fn set_session_prepare(f: SessionPrepareFn) -> Result<(), String> {
+    let mut slot = SESSION_PREPARE.lock().map_err(|e| e.to_string())?;
+    *slot = vec![f];
+    Ok(())
+}
+
+/// Replace cleanup hooks with a single function (non-API / legacy use).
 pub fn set_session_cleanup(f: SessionCleanupFn) -> Result<(), String> {
     let mut slot = SESSION_CLEANUP.lock().map_err(|e| e.to_string())?;
-    *slot = Some(f);
+    *slot = vec![f];
     Ok(())
 }
 
@@ -67,7 +91,7 @@ pub fn start_plugin_with_modules(
         .map_err(|e| plugin_err(plugin_id, "start", e))?;
 
     if let Ok(slot) = SESSION_PREPARE.lock() {
-        if let Some(prepare) = *slot {
+        for prepare in slot.iter() {
             prepare(plugin_id, &session_grants)
                 .map_err(|e| plugin_err(plugin_id, "session_prepare", e))?;
         }
@@ -188,7 +212,7 @@ pub fn stop_plugin(plugin_id: &str) -> Result<(), String> {
     sessions.remove(plugin_id);
     PermissionGate::clear(plugin_id);
     if let Ok(slot) = SESSION_CLEANUP.lock() {
-        if let Some(cleanup) = *slot {
+        for cleanup in slot.iter() {
             cleanup(plugin_id);
         }
     }

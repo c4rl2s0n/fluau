@@ -1,3 +1,9 @@
+## 0.1.15
+
+- Skills/docs: `SetupOptions` is `host_apis` + `ui_setup`; intents, constraint
+  checkers, and session hooks live on `HostApiEntry` (crates.io `fluau` 0.1.3).
+- Prefer `fluau::mlua` only — HostAPI macros no longer require a direct `mlua` dep.
+
 ## 0.1.14
 
 - Add `LuaEventPayload` typedef and `PluginEventScope.luaEventHandler` for

@@ -10,18 +10,18 @@ pub mod http_client;
 pub mod log_api;
 pub mod types;
 
+use fluau::mlua::{Lua, Result as LuaResult, Table};
 use fluau::{
-    Host, HostApiEntry, IntentOutcome, PermissionGate, PermissionUse, SessionGrants,
-    SetupOptions, set_session_cleanup, set_session_prepare, setup,
+    setup, Host, HostApiEntry, IntentOutcome, PermissionGate, PermissionUse, SessionGrants,
+    SetupOptions,
 };
-use mlua::{Lua, Result as LuaResult, Table};
 use serde_json::{json, Value};
 use std::sync::Once;
 
-use crypto_api::HostCrypto;
-use db_api::HostDb;
-use http_api::HostHttp;
-use log_api::HostLog;
+use crypto_api::{HostCrypto, HOSTCRYPTO_PERMISSION_ID, HOSTCRYPTO_SUMMARY};
+use db_api::{HostDb, HOSTDB_PERMISSION_ID, HOSTDB_SUMMARY};
+use http_api::{HostHttp, HOSTHTTP_PERMISSION_ID, HOSTHTTP_SUMMARY};
+use log_api::{HostLog, HOSTLOG_PERMISSION_ID, HOSTLOG_SUMMARY};
 
 static INIT: Once = Once::new();
 
@@ -82,7 +82,9 @@ fn intent_http(plugin_id: &str, intent: &Value) -> Result<Option<IntentOutcome>,
             "url": url,
         });
         if let Some(b) = body {
-            opts.as_object_mut().unwrap().insert("body".into(), b.clone());
+            opts.as_object_mut()
+                .unwrap()
+                .insert("body".into(), b.clone());
         }
         if let Some(h) = headers {
             opts.as_object_mut()
@@ -129,7 +131,7 @@ fn intent_db_get(plugin_id: &str, intent: &Value) -> Result<Option<IntentOutcome
     }))))
 }
 
-fn prepare_session(plugin_id: &str, grants: &SessionGrants) -> Result<(), String> {
+fn prepare_http(plugin_id: &str, grants: &SessionGrants) -> Result<(), String> {
     let http_domains = grants
         .host
         .get("http")
@@ -144,7 +146,7 @@ fn prepare_session(plugin_id: &str, grants: &SessionGrants) -> Result<(), String
     http_client::configure(plugin_id, http_domains)
 }
 
-fn cleanup_session(plugin_id: &str) {
+fn cleanup_http(plugin_id: &str) {
     http_client::clear_client(plugin_id);
 }
 
@@ -152,42 +154,39 @@ fn cleanup_session(plugin_id: &str) {
 pub fn setup_example_runtime() -> Result<(), String> {
     setup(SetupOptions {
         host_apis: vec![
-            HostApiEntry {
-                id: "db".into(),
-                path: "db".into(),
-                summary: "Per-plugin key-value storage".into(),
-                install: install_db,
-            },
-            HostApiEntry {
-                id: "http".into(),
-                path: "http".into(),
-                summary: "Outbound HTTP to allowlisted domains".into(),
-                install: install_http,
-            },
-            HostApiEntry {
-                id: "crypto".into(),
-                path: "crypto".into(),
-                summary: "Generic cryptographic primitives".into(),
-                install: install_crypto,
-            },
-            HostApiEntry {
-                id: "log".into(),
-                path: "log".into(),
-                summary: "Diagnostic logging to the host".into(),
-                install: install_log,
-            },
+            HostApiEntry::new(
+                HOSTDB_PERMISSION_ID,
+                HOSTDB_PERMISSION_ID,
+                HOSTDB_SUMMARY,
+                install_db,
+            )
+            .intent("set", intent_db_set)
+            .intent("get", intent_db_get),
+            HostApiEntry::new(
+                HOSTHTTP_PERMISSION_ID,
+                HOSTHTTP_PERMISSION_ID,
+                HOSTHTTP_SUMMARY,
+                install_http,
+            )
+            .constraint(http_domain_checker)
+            .root_intent(intent_http)
+            .prepare(prepare_http)
+            .cleanup(cleanup_http),
+            HostApiEntry::new(
+                HOSTCRYPTO_PERMISSION_ID,
+                HOSTCRYPTO_PERMISSION_ID,
+                HOSTCRYPTO_SUMMARY,
+                install_crypto,
+            ),
+            HostApiEntry::new(
+                HOSTLOG_PERMISSION_ID,
+                HOSTLOG_PERMISSION_ID,
+                HOSTLOG_SUMMARY,
+                install_log,
+            ),
         ],
-        intent_handlers: vec![
-            ("http".into(), intent_http),
-            ("db.set".into(), intent_db_set),
-            ("db.get".into(), intent_db_get),
-        ],
-        constraint_checkers: vec![("http".into(), http_domain_checker)],
         ui_setup: Some(crate::lua_engine::setup_lua_api),
-    })?;
-    set_session_prepare(prepare_session)?;
-    set_session_cleanup(cleanup_session)?;
-    Ok(())
+    })
 }
 
 /// Idempotent setup for FRB init / tests.
