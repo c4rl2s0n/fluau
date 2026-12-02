@@ -25,7 +25,7 @@ on crates.io (and typically `fluau_codegen` on pub.dev for UI/capability generat
 
 ```yaml
 dependencies:
-  fluau: ^0.1.20
+  fluau: ^0.1.21
 ```
 
 Also depend on the Rust crate [`fluau`](https://crates.io/crates/fluau)
@@ -72,8 +72,9 @@ package does **not** ship default widgets. See
 [plugin permissions](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/PLUGIN_PERMISSIONS.md)
 (`Fluau` / HostAPI labels), and
 [plugin strings](https://github.com/c4rl2s0n/fluau/blob/main/docs/plugin/STRINGS.md)
-(ARB → Lua `strings`). Re-run `dart run fluau:bootstrap` after upgrading —
-it **overwrites** the generated `fluau_bridge.g.dart` adapter.
+(ARB → Lua `strings`). After upgrading: `dart run fluau:bootstrap` (rewrites
+`fluau_bridge.g.dart`, migrates the Rust FRB façade), then
+`flutter_rust_bridge_codegen generate`.
 
 ## What this package provides
 

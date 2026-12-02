@@ -36,9 +36,10 @@ ships ARB under `strings/` and uses the Lua `strings` global — see
 [plugin/STRINGS.md](plugin/STRINGS.md).
 <!-- fluau:include-end id="try-example" -->
 
-Stamped FRB/Dart glue: re-run `dart run fluau:bootstrap` after upgrading fluau
-or changing FRB plugin paths — it **rewrites** `fluau_bridge.g.dart` (do not
-hand-edit). See [codegen/WHEN_TO_RUN.md](codegen/WHEN_TO_RUN.md).
+Stamped FRB/Dart glue: after upgrading fluau, run `dart run fluau:bootstrap`
+(rewrites `fluau_bridge.g.dart`, migrates the Rust FRB façade), then
+`flutter_rust_bridge_codegen generate`. Do not hand-edit the `.g.dart` adapter.
+See [codegen/WHEN_TO_RUN.md](codegen/WHEN_TO_RUN.md).
 
 ### Localization
 

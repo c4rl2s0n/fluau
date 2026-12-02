@@ -140,6 +140,7 @@ void main(List<String> args) async {
   _ensureBuildRs(crateRoot);
   _stampRustApiIfMissing(apiModule);
   _migrateRustHostApiInfoPath(apiModule);
+  _migrateRustPluginStringsApis(apiModule);
   _ensureApiModDecl(apiModule, moduleStem);
   _stampDartAdapter(bridgePath, frbImport);
 
@@ -150,7 +151,9 @@ void main(List<String> args) async {
   stdout.writeln('  FRB import: $frbImport');
   stdout.writeln('FRB version pin: $frbVersion');
   stdout.writeln(
-    'Next: flutter_rust_bridge_codegen generate  (then re-run bootstrap if needed)',
+    'Next: flutter_rust_bridge_codegen generate '
+    '(required after Rust façade changes), then rebuild. '
+    'Or: dart run fluau:bootstrap --generate-frb',
   );
 
   if (generateFrb) {
@@ -345,6 +348,187 @@ void _migrateRustHostApiInfoPath(String apiModule) {
   }
   file.writeAsStringSync(text);
   stdout.writeln('Migrated HostApiInfo.path out of $apiModule');
+}
+
+/// Inject ARB strings / locale FRB entry points into an existing Rust façade.
+///
+/// Hosts customize `ensure()` / setup — we never overwrite the whole module.
+void _migrateRustPluginStringsApis(String apiModule) {
+  final file = File(apiModule);
+  if (!file.existsSync()) return;
+  var text = file.readAsStringSync();
+  if (text.contains('fn register_plugin_strings') &&
+      text.contains('fn start_registered_plugin_locale') &&
+      text.contains('fn start_registered_plugin_with_grants_locale')) {
+    return;
+  }
+
+  final useEnsure = _rustFnBodyContains(text, 'register_plugin', 'ensure()') ||
+      _rustFnBodyContains(text, 'start_registered_plugin', 'ensure()');
+  final ensureLine = useEnsure ? '    ensure();\n' : '';
+
+  var changed = false;
+
+  if (!text.contains('fn register_plugin_strings')) {
+    final inserted = _insertAfterRustFn(
+      text,
+      'register_plugin',
+      '''
+#[flutter_rust_bridge::frb(sync)]
+pub fn register_plugin_strings(
+    plugin_id: String,
+    bundle_json: String,
+) -> Result<(), String> {
+$ensureLine    core::register_plugin_strings(&plugin_id, &bundle_json)
+}
+''',
+    );
+    if (inserted == null) {
+      stderr.writeln(
+        'Warning: could not insert register_plugin_strings into $apiModule — '
+        'add it manually (see fluau example rust/src/api/plugin.rs).',
+      );
+      return;
+    }
+    text = inserted;
+    changed = true;
+  }
+
+  if (!text.contains('fn start_registered_plugin_locale')) {
+    final inserted = _insertAfterRustFn(
+      text,
+      'start_registered_plugin',
+      '''
+#[flutter_rust_bridge::frb(sync)]
+pub fn start_registered_plugin_locale(
+    plugin_id: String,
+    locale: Option<String>,
+) -> Result<(), String> {
+$ensureLine    core::start_registered_plugin_locale(&plugin_id, locale)
+}
+''',
+    );
+    if (inserted == null) {
+      stderr.writeln(
+        'Warning: could not insert start_registered_plugin_locale into $apiModule',
+      );
+    } else {
+      text = inserted;
+      changed = true;
+    }
+  }
+
+  if (!text.contains('fn start_registered_plugin_with_grants_locale')) {
+    final inserted = _insertAfterRustFn(
+      text,
+      'start_registered_plugin_with_grants',
+      '''
+#[flutter_rust_bridge::frb(sync)]
+pub fn start_registered_plugin_with_grants_locale(
+    plugin_id: String,
+    grants: PluginGrants,
+    locale: Option<String>,
+) -> Result<(), String> {
+$ensureLine    core::start_registered_plugin_with_grants_locale(&plugin_id, grants.into(), locale)
+}
+''',
+    );
+    if (inserted == null) {
+      stderr.writeln(
+        'Warning: could not insert start_registered_plugin_with_grants_locale '
+        'into $apiModule',
+      );
+    } else {
+      text = inserted;
+      changed = true;
+    }
+  }
+
+  if (!changed) return;
+  file.writeAsStringSync(text);
+  stdout.writeln(
+    'Migrated plugin strings/locale FRB APIs into $apiModule '
+    '(run flutter_rust_bridge_codegen generate next)',
+  );
+}
+
+/// Whether [needle] appears inside the body of `pub fn [fnName]`.
+bool _rustFnBodyContains(String source, String fnName, String needle) {
+  final start = _rustFnBodyStart(source, fnName);
+  if (start < 0) return false;
+  final end = _matchingBraceEnd(source, start);
+  if (end < 0) return false;
+  return source.substring(start, end).contains(needle);
+}
+
+/// Insert [snippet] immediately after the closing brace of `pub fn [fnName]`.
+String? _insertAfterRustFn(String source, String fnName, String snippet) {
+  final start = _rustFnBodyStart(source, fnName);
+  if (start < 0) return null;
+  final end = _matchingBraceEnd(source, start);
+  if (end < 0) return null;
+  final insertAt = end + 1;
+  final before = source.substring(0, insertAt);
+  final after = source.substring(insertAt);
+  final gap = after.startsWith('\n') ? '\n' : '\n\n';
+  return '$before$gap${snippet.trimRight()}\n$after';
+}
+
+/// Index of `{` that opens `pub fn [fnName]`, or -1.
+int _rustFnBodyStart(String source, String fnName) {
+  final re = RegExp(
+    r'#\[flutter_rust_bridge::frb[^\]]*\]\s*'
+    r'pub\s+fn\s+' +
+        RegExp.escape(fnName) +
+        r'\s*\(',
+  );
+  // Prefer the exact fn name not followed by `_locale` / `_strings` suffix.
+  for (final m in re.allMatches(source)) {
+    final afterName = source.substring(m.end - 1); // at '('
+    // Ensure we matched the bare name: check char before '(' is end of name
+    final nameStart = source.lastIndexOf(fnName, m.end);
+    if (nameStart < 0) continue;
+    final after = nameStart + fnName.length;
+    if (after < source.length &&
+        (source[after] == '_' ||
+            RegExp(r'[A-Za-z0-9]').hasMatch(source[after]))) {
+      continue; // longer name like start_registered_plugin_locale
+    }
+    final brace = source.indexOf('{', m.end);
+    if (brace < 0) return -1;
+    return brace;
+  }
+  // Fallback without frb attribute.
+  final re2 = RegExp(r'pub\s+fn\s+' + RegExp.escape(fnName) + r'\s*\(');
+  for (final m in re2.allMatches(source)) {
+    final nameStart = source.lastIndexOf(fnName, m.end);
+    if (nameStart < 0) continue;
+    final after = nameStart + fnName.length;
+    if (after < source.length &&
+        (source[after] == '_' ||
+            RegExp(r'[A-Za-z0-9]').hasMatch(source[after]))) {
+      continue;
+    }
+    final brace = source.indexOf('{', m.end);
+    if (brace < 0) return -1;
+    return brace;
+  }
+  return -1;
+}
+
+/// Index of matching `}` for `{` at [openBrace], or -1.
+int _matchingBraceEnd(String source, int openBrace) {
+  var depth = 0;
+  for (var i = openBrace; i < source.length; i++) {
+    final c = source[i];
+    if (c == '{') {
+      depth++;
+    } else if (c == '}') {
+      depth--;
+      if (depth == 0) return i;
+    }
+  }
+  return -1;
 }
 
 /// Ensure `pub mod <stem>;` in the sibling `api/mod.rs` when api_module is under `api/`.
@@ -564,6 +748,14 @@ pub fn register_plugin(
 }
 
 #[flutter_rust_bridge::frb(sync)]
+pub fn register_plugin_strings(
+    plugin_id: String,
+    bundle_json: String,
+) -> Result<(), String> {
+    core::register_plugin_strings(&plugin_id, &bundle_json)
+}
+
+#[flutter_rust_bridge::frb(sync)]
 pub fn list_plugins() -> Result<Vec<PluginManifest>, String> {
     Ok(core::list_plugins()?.into_iter().map(Into::into).collect())
 }
@@ -584,11 +776,28 @@ pub fn start_registered_plugin(plugin_id: String) -> Result<(), String> {
 }
 
 #[flutter_rust_bridge::frb(sync)]
+pub fn start_registered_plugin_locale(
+    plugin_id: String,
+    locale: Option<String>,
+) -> Result<(), String> {
+    core::start_registered_plugin_locale(&plugin_id, locale)
+}
+
+#[flutter_rust_bridge::frb(sync)]
 pub fn start_registered_plugin_with_grants(
     plugin_id: String,
     grants: PluginGrants,
 ) -> Result<(), String> {
     core::start_registered_plugin_with_grants(&plugin_id, grants.into())
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn start_registered_plugin_with_grants_locale(
+    plugin_id: String,
+    grants: PluginGrants,
+    locale: Option<String>,
+) -> Result<(), String> {
+    core::start_registered_plugin_with_grants_locale(&plugin_id, grants.into(), locale)
 }
 
 #[flutter_rust_bridge::frb(sync)]

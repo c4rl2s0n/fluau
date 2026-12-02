@@ -1,3 +1,12 @@
+## 0.1.21
+
+- Bootstrap **migrates** existing Rust FRB façades: injects
+  `register_plugin_strings` / `start_registered_plugin_locale` /
+  `start_registered_plugin_with_grants_locale` when missing (preserves
+  host `ensure()`). Template updated for greenfield stamps.
+- Upgrade path: `dart run fluau:bootstrap` →
+  `flutter_rust_bridge_codegen generate` (or `bootstrap --generate-frb`).
+
 ## 0.1.20
 
 - Bootstrap **always overwrites** `fluau_bridge.g.dart` (generated — do not

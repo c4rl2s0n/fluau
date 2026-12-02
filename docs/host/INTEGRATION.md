@@ -80,13 +80,18 @@ Wrap the widget tree with [`Fluau`](PLUGIN_PERMISSIONS.md#fluaustrings--fluau)
 [plugin/STRINGS.md](../plugin/STRINGS.md). HostAPI grant labels:
 [PLUGIN_PERMISSIONS.md](PLUGIN_PERMISSIONS.md#fluaustrings--fluau).
 
-**Versions:** Dart `fluau: ^0.1.20` with crates.io `fluau = "0.1"` (**0.1.2+**
+**Versions:** Dart `fluau: ^0.1.21` with crates.io `fluau = "0.1"` (**0.1.2+**
 for `fluau::mlua` / `fluau::serde_json` re-exports) is supported — patch
 numbers need not match within `0.1`. Use those re-exports from generated
 `lua_engine` and optional HostAPI code; run `cargo update -p fluau` if a
-lockfile still pins 0.1.0. After a package upgrade, re-run
-`dart run fluau:bootstrap` so the Dart bridge adapter (and façades /
-`build.rs`) pick up stamp contract changes.
+lockfile still pins 0.1.0. After a package upgrade:
+
+1. `dart run fluau:bootstrap` — rewrites `fluau_bridge.g.dart` and **migrates**
+   the Rust FRB façade (new exports such as plugin strings / locale starts)
+2. `flutter_rust_bridge_codegen generate` (or `bootstrap --generate-frb`)
+3. Rebuild
+
+Skipping codegen leaves the Dart adapter calling FRB methods that do not exist yet.
 
 <!-- fluau:include-begin id="bootstrap-bind" -->
 ### Bootstrap and bind
