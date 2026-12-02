@@ -69,4 +69,38 @@ abstract class LuaPluginBridge {
   });
 
   List<HostApiInfoDto> listHostApiInfo();
+
+  // --- Optional debugger (hosts without debug-runtime may throw) ---
+
+  void debugAttach(String pluginId) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
+
+  void debugDetach(String pluginId) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
+
+  int debugSetBreakpoint(String pluginId, String source, int line) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
+
+  void debugClearBreakpoint(String pluginId, String source, int line) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
+
+  String debugStack(String pluginId) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
+
+  String debugLocals(String pluginId, int frame) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
+
+  Future<String> debugContinue(String pluginId) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
+
+  Future<String> debugStepInto(String pluginId) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
 }

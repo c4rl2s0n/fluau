@@ -155,7 +155,11 @@ pub fn install_ui_helpers(lua: &Lua) -> LuaResult<()> {
 }
 
 /// Invoke a reserved `action` event; returns intents JSON when handled.
-pub fn try_invoke_action(lua: &Lua, event: &JsonValue) -> Result<Option<String>, String> {
+pub fn try_invoke_action(
+    lua: &Lua,
+    plugin_id: &str,
+    event: &JsonValue,
+) -> Result<Option<String>, String> {
     let typ = event.get("type").and_then(|v| v.as_str());
     if typ != Some(ACTION_EVENT_TYPE) {
         return Ok(None);
@@ -178,11 +182,31 @@ pub fn try_invoke_action(lua: &Lua, event: &JsonValue) -> Result<Option<String>,
     };
 
     let lua_event = json_to_lua(lua, event).map_err(|e| e.to_string())?;
-    let result: Value = func
-        .call(lua_event)
-        .map_err(|e| format!("action handler failed: {e}"))?;
-    let intents = value_to_intents_json(result).map_err(|e| e.to_string())?;
-    Ok(Some(intents))
+    match crate::invoke::invoke_function(lua, plugin_id, func, lua_event)
+        .map_err(|e| format!("action handler failed: {e}"))?
+    {
+        crate::invoke::InvokeOutcome::Done(result) => {
+            let intents = value_to_intents_json(result).map_err(|e| e.to_string())?;
+            Ok(Some(intents))
+        }
+        crate::invoke::InvokeOutcome::Paused => {
+            #[cfg(feature = "debug-runtime")]
+            {
+                Ok(Some(
+                    serde_json::json!([{
+                        "__fluau_debug_paused": true,
+                        "pause": crate::debug::controller_pause_json(plugin_id),
+                    }])
+                    .to_string(),
+                ))
+            }
+            #[cfg(not(feature = "debug-runtime"))]
+            {
+                let _ = plugin_id;
+                Err("debugger paused but debug-runtime is not enabled".into())
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -206,11 +230,11 @@ mod tests {
         commit_frame(&lua).unwrap();
 
         let event = json!({ "type": "action", "id": id1 });
-        let err = try_invoke_action(&lua, &event).expect_err("old id should be gone");
+        let err = try_invoke_action(&lua, "test", &event).expect_err("old id should be gone");
         assert!(err.contains("unknown action"), "{err}");
 
         let event2 = json!({ "type": "action", "id": id2 });
-        let intents = try_invoke_action(&lua, &event2).unwrap();
+        let intents = try_invoke_action(&lua, "test", &event2).unwrap();
         assert_eq!(intents.as_deref(), Some("[]"));
     }
 
@@ -229,7 +253,7 @@ mod tests {
         discard_frame(&lua);
 
         let event = json!({ "type": "action", "id": id1 });
-        let intents = try_invoke_action(&lua, &event).unwrap();
+        let intents = try_invoke_action(&lua, "test", &event).unwrap();
         assert!(intents.is_some());
     }
 }

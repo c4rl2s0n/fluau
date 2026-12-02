@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:fluau/fluau.dart';
+import 'package:luatest/debugger_demo_page.dart';
 import 'package:luatest/fluau/fluau_bridge.g.dart';
 import 'package:luatest/fluau/widget_serializers.g.dart';
 import 'package:luatest/src/rust/frb_generated.dart';
@@ -126,6 +127,17 @@ class _PluginDemoPageState extends State<PluginDemoPage> {
         appBar: AppBar(
           title: const Text('Lua Plugin PoC'),
           actions: [
+            IconButton(
+              tooltip: 'Plugin debugger',
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DebuggerDemoPage(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.bug_report),
+            ),
             IconButton(
               tooltip: 'Review permissions',
               onPressed: () => _ensureGrants(forcePrompt: true),

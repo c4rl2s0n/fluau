@@ -167,7 +167,7 @@ packages:
       path: "../packages/fluau"
       relative: true
     source: path
-    version: "0.1.19"
+    version: "0.1.22"
   fluau_codegen:
     dependency: "direct dev"
     description:

@@ -108,10 +108,17 @@ class PluginResponseDto {
   const PluginResponseDto({
     required this.widgetJson,
     this.provideResults = const [],
+    this.debugPauseJson,
   });
 
   final String widgetJson;
   final List<String> provideResults;
+
+  /// When non-null, the plugin round paused in the debugger (JSON object).
+  final String? debugPauseJson;
+
+  bool get isDebugPaused =>
+      debugPauseJson != null && debugPauseJson!.trim().isNotEmpty;
 }
 
 class HostApiInfoDto {

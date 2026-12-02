@@ -34,6 +34,9 @@ class PluginHostController extends ChangeNotifier {
   String? error;
   bool loading = false;
   String? lastProvidedResult;
+
+  /// Last debugger pause payload from a plugin round, if any.
+  String? debugPauseJson;
   bool _started = false;
   bool _disposed = false;
 
@@ -172,7 +175,16 @@ class PluginHostController extends ChangeNotifier {
   }
 
   void _applyResponse(PluginResponseDto response) {
-    widgetJson = response.widgetJson;
+    if (response.isDebugPaused) {
+      debugPauseJson = response.debugPauseJson;
+      // Keep prior widget tree while paused mid-round.
+      _notify();
+      return;
+    }
+    debugPauseJson = null;
+    if (response.widgetJson.isNotEmpty) {
+      widgetJson = response.widgetJson;
+    }
     for (final value in response.provideResults) {
       lastProvidedResult = value;
       onProvideResult?.call(value);

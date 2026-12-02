@@ -111,6 +111,48 @@ Future<String> callPlugin({
 List<HostApiInfo> listHostApiInfo() =>
     RustLib.instance.api.crateApiPluginListHostApiInfo();
 
+void debugAttach({required String pluginId}) =>
+    RustLib.instance.api.crateApiPluginDebugAttach(pluginId: pluginId);
+
+void debugDetach({required String pluginId}) =>
+    RustLib.instance.api.crateApiPluginDebugDetach(pluginId: pluginId);
+
+int debugSetBreakpoint({
+  required String pluginId,
+  required String source,
+  required int line,
+}) => RustLib.instance.api.crateApiPluginDebugSetBreakpoint(
+  pluginId: pluginId,
+  source: source,
+  line: line,
+);
+
+void debugClearBreakpoint({
+  required String pluginId,
+  required String source,
+  required int line,
+}) => RustLib.instance.api.crateApiPluginDebugClearBreakpoint(
+  pluginId: pluginId,
+  source: source,
+  line: line,
+);
+
+String debugStack({required String pluginId}) =>
+    RustLib.instance.api.crateApiPluginDebugStack(pluginId: pluginId);
+
+String debugLocals({required String pluginId, required int frame}) => RustLib
+    .instance
+    .api
+    .crateApiPluginDebugLocals(pluginId: pluginId, frame: frame);
+
+/// Resume after pause. Returns JSON: `{ "status": "paused"|"finished", ... }`.
+Future<String> debugContinue({required String pluginId}) =>
+    RustLib.instance.api.crateApiPluginDebugContinue(pluginId: pluginId);
+
+/// Single-step then pause. Same result shape as [`debug_continue`].
+Future<String> debugStepInto({required String pluginId}) =>
+    RustLib.instance.api.crateApiPluginDebugStepInto(pluginId: pluginId);
+
 /// Summaries of registered host APIs for grant UI.
 class HostApiInfo {
   final String id;
@@ -270,13 +312,18 @@ class PluginResponse {
   final String widgetJson;
   final List<String> provideResults;
 
+  /// Set when a debugger paused mid-round (JSON). Resume via debug_* APIs.
+  final String? debugPauseJson;
+
   const PluginResponse({
     required this.widgetJson,
     required this.provideResults,
+    this.debugPauseJson,
   });
 
   @override
-  int get hashCode => widgetJson.hashCode ^ provideResults.hashCode;
+  int get hashCode =>
+      widgetJson.hashCode ^ provideResults.hashCode ^ debugPauseJson.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -284,5 +331,6 @@ class PluginResponse {
       other is PluginResponse &&
           runtimeType == other.runtimeType &&
           widgetJson == other.widgetJson &&
-          provideResults == other.provideResults;
+          provideResults == other.provideResults &&
+          debugPauseJson == other.debugPauseJson;
 }

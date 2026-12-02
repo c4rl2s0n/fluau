@@ -24,6 +24,8 @@ runtime = [
     "dep:lazy_static",
     "dep:fluau_macros",
 ]
+# Optional Luau debugger (breakpoints, step, stack/locals). Hosts opt in explicitly.
+debug-runtime = ["runtime"]
 # Luau host stub generation for build.rs (no mlua).
 stub-gen = [
     "dep:syn",

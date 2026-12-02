@@ -795,6 +795,7 @@ impl From<PluginManifest> for RegistryManifest {
 pub struct PluginResponse {
     pub widget_json: String,
     pub provide_results: Vec<String>,
+    pub debug_pause_json: Option<String>,
 }
 
 impl From<SessionPluginResponse> for PluginResponse {
@@ -802,6 +803,7 @@ impl From<SessionPluginResponse> for PluginResponse {
         Self {
             widget_json: value.widget_json,
             provide_results: value.provide_results,
+            debug_pause_json: value.debug_pause_json,
         }
     }
 }
@@ -1021,6 +1023,7 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
     return PluginResponseDto(
       widgetJson: r.widgetJson,
       provideResults: r.provideResults,
+      debugPauseJson: r.debugPauseJson,
     );
   }
 
@@ -1041,6 +1044,35 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
       .listHostApiInfo()
       .map((i) => HostApiInfoDto(id: i.id, summary: i.summary))
       .toList();
+
+  @override
+  void debugAttach(String pluginId) => frb.debugAttach(pluginId: pluginId);
+
+  @override
+  void debugDetach(String pluginId) => frb.debugDetach(pluginId: pluginId);
+
+  @override
+  int debugSetBreakpoint(String pluginId, String source, int line) =>
+      frb.debugSetBreakpoint(pluginId: pluginId, source: source, line: line);
+
+  @override
+  void debugClearBreakpoint(String pluginId, String source, int line) =>
+      frb.debugClearBreakpoint(pluginId: pluginId, source: source, line: line);
+
+  @override
+  String debugStack(String pluginId) => frb.debugStack(pluginId: pluginId);
+
+  @override
+  String debugLocals(String pluginId, int frame) =>
+      frb.debugLocals(pluginId: pluginId, frame: frame);
+
+  @override
+  Future<String> debugContinue(String pluginId) =>
+      frb.debugContinue(pluginId: pluginId);
+
+  @override
+  Future<String> debugStepInto(String pluginId) =>
+      frb.debugStepInto(pluginId: pluginId);
 }
 
 frb.PluginManifest _toFrbManifest(PluginManifestDto m) {

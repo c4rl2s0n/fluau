@@ -9,10 +9,14 @@
 
 #[cfg(feature = "runtime")]
 pub mod actions;
+#[cfg(feature = "debug-runtime")]
+pub mod debug;
 #[cfg(feature = "runtime")]
 pub mod diagnostic;
 #[cfg(feature = "runtime")]
 pub mod host;
+#[cfg(feature = "runtime")]
+pub mod invoke;
 #[cfg(feature = "runtime")]
 pub mod json_util;
 #[cfg(feature = "runtime")]
@@ -56,7 +60,15 @@ pub use session::{
     push_session_prepare, render_plugin, set_session_cleanup, set_session_prepare, start_plugin,
     start_plugin_with_modules, start_plugin_with_modules_locale, start_registered_plugin,
     start_registered_plugin_locale, start_registered_plugin_with_grants,
-    start_registered_plugin_with_grants_locale, stop_plugin, PluginResponse,
+    start_registered_plugin_with_grants_locale, stop_plugin, session_lua, PluginResponse,
+};
+#[cfg(feature = "debug-runtime")]
+pub use debug::{
+    attach as debug_attach, clear_breakpoint as debug_clear_breakpoint,
+    continue_execution as debug_continue, detach as debug_detach, is_attached as debug_is_attached,
+    locals as debug_locals, set_breakpoint as debug_set_breakpoint, stack as debug_stack,
+    step_into as debug_step_into, ContinueResult as DebugContinueResult, DebugPauseInfo,
+    LocalValue as DebugLocalValue, StackFrame as DebugStackFrame,
 };
 #[cfg(feature = "runtime")]
 pub use setup::{SetupOptions, setup};

@@ -7,7 +7,7 @@
 use crate::diagnostic::{self, call_protected, plugin_err, PluginOpGuard};
 use crate::host::{self, api_registry, IntentOutcome, PermissionGate};
 use crate::json_util::{
-    json_to_lua, value_to_intents_json, value_to_widget_json,
+    json_to_lua, value_to_capability_json, value_to_intents_json, value_to_widget_json,
 };
 use crate::registry::{self, PluginGrants, PluginPermissions};
 use crate::ui;
@@ -70,6 +70,8 @@ pub struct PluginResponse {
     pub widget_json: String,
     /// Values from `app.provideResult` intents collected while draining.
     pub provide_results: Vec<String>,
+    /// When set, a debugger paused mid-round (JSON object). Resume via debug APIs.
+    pub debug_pause_json: Option<String>,
 }
 
 /// Create (or replace) a plugin session with explicit permissions and grants.
@@ -137,14 +139,41 @@ pub fn start_plugin_with_modules_locale(
         lua.sandbox(true)
             .map_err(|e| plugin_err(&plugin_id, "sandbox", e))?;
 
-        lua.load(&script)
+        #[cfg(feature = "debug-runtime")]
+        let chunk = {
+            let compiler = mlua::Compiler::new()
+                .set_optimization_level(0)
+                .set_debug_level(2);
+            lua.load(&script)
+                .set_name(&format!("@{plugin_id}"))
+                .set_compiler(compiler)
+                .into_function()
+                .map_err(|e| plugin_err(&plugin_id, "load_script", e))?
+        };
+        #[cfg(not(feature = "debug-runtime"))]
+        let chunk = lua
+            .load(&script)
             .set_name(&format!("@{plugin_id}"))
-            .exec()
+            .into_function()
+            .map_err(|e| plugin_err(&plugin_id, "load_script", e))?;
+        #[cfg(feature = "debug-runtime")]
+        crate::debug::register_main_chunk(&plugin_id, chunk.clone());
+        chunk
+            .call::<()>(())
             .map_err(|e| plugin_err(&plugin_id, "load_script", e))?;
 
         if let Ok(init) = lua.globals().get::<Function>("init") {
-            init.call::<()>(())
-                .map_err(|e| plugin_err(&plugin_id, "init", e))?;
+            match crate::invoke::invoke_function(&lua, &plugin_id, init, ()) {
+                Ok(crate::invoke::InvokeOutcome::Done(_)) => {}
+                Ok(crate::invoke::InvokeOutcome::Paused) => {
+                    return Err(plugin_err(
+                        &plugin_id,
+                        "init",
+                        "debugger paused during init; continue before using the session",
+                    ));
+                }
+                Err(e) => return Err(plugin_err(&plugin_id, "init", e)),
+            }
         }
 
         let mut sessions = SESSIONS
@@ -258,6 +287,8 @@ pub fn start_registered_plugin_locale(
 pub fn stop_plugin(plugin_id: &str) -> Result<(), String> {
     diagnostic::install_diagnostic_hooks();
     let _op = PluginOpGuard::enter(plugin_id, "stop");
+    #[cfg(feature = "debug-runtime")]
+    crate::debug::on_session_stop(plugin_id);
     let mut sessions = SESSIONS.lock().map_err(|e| plugin_err(plugin_id, "stop", e))?;
     sessions.remove(plugin_id);
     PermissionGate::clear(plugin_id);
@@ -312,15 +343,45 @@ pub fn plugin_on_event(
         })?;
 
         let intents = with_session(&plugin_id, |lua| {
-            if let Some(action_intents) = crate::actions::try_invoke_action(lua, &event)
-                .map_err(|e| plugin_err(&plugin_id, "action", e))?
+            if let Some(action_intents) =
+                crate::actions::try_invoke_action(lua, &plugin_id, &event)
+                    .map_err(|e| plugin_err(&plugin_id, "action", e))?
             {
                 return Ok(action_intents);
             }
             call_handler(&plugin_id, lua, "on_event", &event_json)
         })?;
+        if let Some(pause) = extract_debug_pause(&intents) {
+            return Ok(PluginResponse {
+                widget_json: String::new(),
+                provide_results: vec![],
+                debug_pause_json: Some(pause),
+            });
+        }
         drain_host_and_render(&plugin_id, &intents)
     })
+}
+
+fn extract_debug_pause(intents_json: &str) -> Option<String> {
+    let v: JsonValue = serde_json::from_str(intents_json).ok()?;
+    let arr = v.as_array()?;
+    let first = arr.first()?;
+    if first.get("__fluau_debug_paused")?.as_bool()? {
+        first
+            .get("pause")
+            .and_then(|p| {
+                if p.is_null() {
+                    Some("{}".to_string())
+                } else if let Some(s) = p.as_str() {
+                    Some(s.to_string())
+                } else {
+                    Some(p.to_string())
+                }
+            })
+            .or_else(|| Some("{}".to_string()))
+    } else {
+        None
+    }
 }
 
 /// Capability / headless call: `dispatch(method, args)` in Lua.
@@ -357,24 +418,24 @@ pub fn call_plugin(
             let lua_args = json_to_lua(lua, &args)
                 .map_err(|e| plugin_err(&plugin_id, "dispatch", e))?;
 
-            let result: Value = dispatch
-                .call((method.clone(), lua_args))
-                .map_err(|e| plugin_err(&plugin_id, &op, e))?;
-
-            match result {
-                Value::Nil => Ok("null".to_string()),
-                Value::String(s) => {
-                    let text = s.to_string_lossy().to_owned();
-                    if text.trim_start().starts_with('{') || text.trim_start().starts_with('[') {
-                        Ok(text)
-                    } else {
-                        Ok(serde_json::to_string(&text).unwrap_or(text))
-                    }
-                }
-                other => {
-                    let json = crate::json_util::lua_to_json(other)
-                        .map_err(|e| plugin_err(&plugin_id, "dispatch", e))?;
-                    Ok(json.to_string())
+            match crate::invoke::invoke_function(
+                lua,
+                &plugin_id,
+                dispatch,
+                (method.clone(), lua_args),
+            )
+            .map_err(|e| plugin_err(&plugin_id, &op, e))?
+            {
+                crate::invoke::InvokeOutcome::Done(result) => value_to_capability_json(result)
+                    .map_err(|e| plugin_err(&plugin_id, "dispatch", e)),
+                crate::invoke::InvokeOutcome::Paused => {
+                    let pause = debug_pause_json(&plugin_id);
+                    // Encode pause as a JSON object the host can detect.
+                    Ok(serde_json::json!({
+                        "__fluau_debug_paused": true,
+                        "pause": pause,
+                    })
+                    .to_string())
                 }
             }
         })
@@ -420,7 +481,25 @@ fn drain_host_and_render(
     Ok(PluginResponse {
         widget_json,
         provide_results,
+        debug_pause_json: None,
     })
+}
+
+fn debug_pause_json(plugin_id: &str) -> Option<String> {
+    #[cfg(feature = "debug-runtime")]
+    {
+        crate::debug::controller_pause_json(plugin_id)
+    }
+    #[cfg(not(feature = "debug-runtime"))]
+    {
+        let _ = plugin_id;
+        None
+    }
+}
+
+/// Clone the session Lua handle (for debugger attach).
+pub fn session_lua(plugin_id: &str) -> Result<Lua, String> {
+    with_session(plugin_id, |lua| Ok(lua.clone()))
 }
 
 fn parse_intents(plugin_id: &str, intents_json: &str) -> Result<Vec<JsonValue>, String> {
@@ -470,8 +549,16 @@ fn call_render(plugin_id: &str, lua: &Lua) -> Result<String, String> {
         }
     };
 
-    let result: Value = match render.call(()) {
-        Ok(v) => v,
+    let result = match crate::invoke::invoke_function(lua, plugin_id, render, ()) {
+        Ok(crate::invoke::InvokeOutcome::Done(v)) => v,
+        Ok(crate::invoke::InvokeOutcome::Paused) => {
+            crate::actions::discard_frame(lua);
+            return Err(plugin_err(
+                plugin_id,
+                "render",
+                "debugger paused during render",
+            ));
+        }
         Err(e) => {
             crate::actions::discard_frame(lua);
             return Err(plugin_err(plugin_id, "render", e));
@@ -525,10 +612,21 @@ fn call_handler(
     let lua_payload =
         json_to_lua(lua, &payload).map_err(|e| plugin_err(plugin_id, name, e))?;
 
-    let result: Value = handler
-        .call(lua_payload)
-        .map_err(|e| plugin_err(plugin_id, name, e))?;
-    value_to_intents_json(result).map_err(|e| plugin_err(plugin_id, name, e))
+    match crate::invoke::invoke_function(lua, plugin_id, handler, lua_payload)
+        .map_err(|e| plugin_err(plugin_id, name, e))?
+    {
+        crate::invoke::InvokeOutcome::Done(result) => {
+            value_to_intents_json(result).map_err(|e| plugin_err(plugin_id, name, e))
+        }
+        crate::invoke::InvokeOutcome::Paused => {
+            // Signal pause to plugin_on_event via a reserved intents marker.
+            Ok(serde_json::json!([{
+                "__fluau_debug_paused": true,
+                "pause": debug_pause_json(plugin_id),
+            }])
+            .to_string())
+        }
+    }
 }
 
 #[cfg(test)]

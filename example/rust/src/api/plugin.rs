@@ -147,6 +147,8 @@ impl From<PluginManifest> for RegistryManifest {
 pub struct PluginResponse {
     pub widget_json: String,
     pub provide_results: Vec<String>,
+    /// Set when a debugger paused mid-round (JSON). Resume via debug_* APIs.
+    pub debug_pause_json: Option<String>,
 }
 
 impl From<SessionPluginResponse> for PluginResponse {
@@ -154,6 +156,7 @@ impl From<SessionPluginResponse> for PluginResponse {
         Self {
             widget_json: value.widget_json,
             provide_results: value.provide_results,
+            debug_pause_json: value.debug_pause_json,
         }
     }
 }
@@ -300,4 +303,77 @@ pub fn list_host_api_info() -> Vec<HostApiInfo> {
             summary: e.summary,
         })
         .collect()
+}
+
+// --- Optional debugger (requires fluau `debug-runtime`) ---
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn debug_attach(plugin_id: String) -> Result<(), String> {
+    ensure();
+    let lua = core::session_lua(&plugin_id)?;
+    fluau::debug_attach(&plugin_id, &lua)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn debug_detach(plugin_id: String) -> Result<(), String> {
+    ensure();
+    fluau::debug_detach(&plugin_id)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn debug_set_breakpoint(plugin_id: String, source: String, line: i32) -> Result<i32, String> {
+    ensure();
+    fluau::debug_set_breakpoint(&plugin_id, &source, line)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn debug_clear_breakpoint(plugin_id: String, source: String, line: i32) -> Result<(), String> {
+    ensure();
+    fluau::debug_clear_breakpoint(&plugin_id, &source, line)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn debug_stack(plugin_id: String) -> Result<String, String> {
+    ensure();
+    let frames = fluau::debug_stack(&plugin_id)?;
+    serde_json::to_string(&frames).map_err(|e| e.to_string())
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn debug_locals(plugin_id: String, frame: u32) -> Result<String, String> {
+    ensure();
+    let locals = fluau::debug_locals(&plugin_id, frame)?;
+    serde_json::to_string(&locals).map_err(|e| e.to_string())
+}
+
+/// Resume after pause. Returns JSON: `{ "status": "paused"|"finished", ... }`.
+pub fn debug_continue(plugin_id: String) -> Result<String, String> {
+    ensure();
+    match fluau::debug_continue(&plugin_id)? {
+        fluau::DebugContinueResult::Paused(info) => Ok(serde_json::json!({
+            "status": "paused",
+            "pause": info,
+        })
+        .to_string()),
+        fluau::DebugContinueResult::Finished(_) => Ok(serde_json::json!({
+            "status": "finished",
+        })
+        .to_string()),
+    }
+}
+
+/// Single-step then pause. Same result shape as [`debug_continue`].
+pub fn debug_step_into(plugin_id: String) -> Result<String, String> {
+    ensure();
+    match fluau::debug_step_into(&plugin_id)? {
+        fluau::DebugContinueResult::Paused(info) => Ok(serde_json::json!({
+            "status": "paused",
+            "pause": info,
+        })
+        .to_string()),
+        fluau::DebugContinueResult::Finished(_) => Ok(serde_json::json!({
+            "status": "finished",
+        })
+        .to_string()),
+    }
 }
