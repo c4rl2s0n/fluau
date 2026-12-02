@@ -80,7 +80,7 @@ Wrap the widget tree with [`Fluau`](PLUGIN_PERMISSIONS.md#fluaustrings--fluau)
 [plugin/STRINGS.md](../plugin/STRINGS.md). HostAPI grant labels:
 [PLUGIN_PERMISSIONS.md](PLUGIN_PERMISSIONS.md#fluaustrings--fluau).
 
-**Versions:** Dart `fluau: ^0.1.21` with crates.io `fluau = "0.1"` (**0.1.2+**
+**Versions:** Dart `fluau: ^0.1.22` with crates.io `fluau = "0.1"` (**0.1.2+**
 for `fluau::mlua` / `fluau::serde_json` re-exports) is supported — patch
 numbers need not match within `0.1`. Use those re-exports from generated
 `lua_engine` and optional HostAPI code; run `cargo update -p fluau` if a

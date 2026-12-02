@@ -136,25 +136,60 @@ void main(List<String> args) async {
     }
   }
 
-  _ensureCargoDeps(crateRoot);
-  _ensureBuildRs(crateRoot);
-  _stampRustApiIfMissing(apiModule);
-  _migrateRustHostApiInfoPath(apiModule);
-  _migrateRustPluginStringsApis(apiModule);
-  _ensureApiModDecl(apiModule, moduleStem);
-  _stampDartAdapter(bridgePath, frbImport);
+  final report = _BootstrapReport();
+  _ensureCargoDeps(crateRoot, report);
+  _ensureBuildRs(crateRoot, report);
+  final rustCreated = _stampRustApiIfMissing(apiModule);
+  // Fresh stamps already include current APIs — migrate only existing façades.
+  final pathMigrated =
+      rustCreated ? false : _migrateRustHostApiInfoPath(apiModule);
+  final stringsMigrated =
+      rustCreated ? false : _migrateRustPluginStringsApis(apiModule);
+  if (rustCreated) {
+    report.rustApi = 'created';
+  } else if (pathMigrated || stringsMigrated) {
+    final bits = <String>[
+      if (pathMigrated) 'HostApiInfo.path',
+      if (stringsMigrated) 'strings/locale',
+    ];
+    report.rustApi = 'migrated (${bits.join(', ')})';
+  } else {
+    report.rustApi = 'unchanged (already up to date)';
+  }
+  _ensureApiModDecl(apiModule, moduleStem, report);
+  _stampDartAdapter(bridgePath, frbImport, report);
 
-  stdout.writeln('Stamped:');
-  stdout.writeln('  Rust api:  $apiModule');
-  stdout.writeln('  Dart bridge adapter: $bridgePath');
-  stdout.writeln('  build.rs:  ${_join(crateRoot, 'build.rs')}');
-  stdout.writeln('  FRB import: $frbImport');
-  stdout.writeln('FRB version pin: $frbVersion');
-  stdout.writeln(
-    'Next: flutter_rust_bridge_codegen generate '
-    '(required after Rust façade changes), then rebuild. '
-    'Or: dart run fluau:bootstrap --generate-frb',
-  );
+  final rustFacadeChanged = rustCreated || pathMigrated || stringsMigrated;
+
+  stdout.writeln('');
+  stdout.writeln('Summary:');
+  stdout.writeln('  Cargo.toml [dependencies]       ${report.cargoDeps}');
+  stdout.writeln('  Cargo.toml [build-dependencies] ${report.cargoBuildDeps}');
+  stdout.writeln('  build.rs                        ${report.buildRs}');
+  stdout.writeln('  Rust API                        ${report.rustApi}');
+  stdout.writeln('  Dart bridge                     ${report.dartBridge}');
+  stdout.writeln('  api/mod.rs                      ${report.apiMod}');
+  stdout.writeln('');
+  stdout.writeln('Paths:');
+  stdout.writeln('  Rust api:     $apiModule');
+  stdout.writeln('  Dart bridge:  $bridgePath');
+  stdout.writeln('  build.rs:     ${_join(crateRoot, 'build.rs')}');
+  stdout.writeln('  FRB import:   $frbImport');
+  stdout.writeln('  FRB version:  $frbVersion');
+  stdout.writeln('');
+  if (rustFacadeChanged) {
+    stdout.writeln(
+      'Next: flutter_rust_bridge_codegen generate '
+      '(required — Rust FRB façade changed), then rebuild.\n'
+      '  Or: dart run fluau:bootstrap --generate-frb',
+    );
+  } else {
+    stdout.writeln(
+      'Next: No Rust API changes. FRB generate is optional unless '
+      'Dart FRB bindings are still missing symbols.\n'
+      '  Rebuild the app; use --generate-frb if needed.',
+    );
+  }
 
   if (generateFrb) {
     stdout.writeln('Running flutter_rust_bridge_codegen generate…');
@@ -170,9 +205,19 @@ void main(List<String> args) async {
       exit(result.exitCode);
     }
     // Refresh adapter after generate in case symbols changed.
-    _stampDartAdapter(bridgePath, frbImport);
+    _stampDartAdapter(bridgePath, frbImport, report);
     stdout.writeln('Refreshed Dart adapter after FRB generate.');
   }
+}
+
+/// Per-step outcomes for the end-of-run Summary.
+class _BootstrapReport {
+  String cargoDeps = 'skipped';
+  String cargoBuildDeps = 'skipped';
+  String buildRs = 'skipped';
+  String? rustApi;
+  String dartBridge = 'skipped';
+  String apiMod = 'skipped';
 }
 
 String _join(String a, String b) {
@@ -203,30 +248,35 @@ String? _readPubspecPackageName(String root) {
   return null;
 }
 
-void _ensureCargoDeps(String crateRoot) {
+void _ensureCargoDeps(String crateRoot, _BootstrapReport report) {
   final cargo = File(_join(crateRoot, 'Cargo.toml'));
   if (!cargo.existsSync()) {
     stderr.writeln('Warning: no Cargo.toml at $crateRoot — skip dep check');
+    report.cargoDeps = 'skipped (no Cargo.toml)';
+    report.cargoBuildDeps = 'skipped (no Cargo.toml)';
     return;
   }
   var text = cargo.readAsStringSync();
-  text = _ensureTomlKey(
+  final deps = _ensureTomlKey(
     cargo: cargo,
     text: text,
     section: 'dependencies',
     line: _fluauCargoDep,
   );
-  _ensureTomlKey(
+  report.cargoDeps = deps.status;
+  text = deps.text;
+  final buildDeps = _ensureTomlKey(
     cargo: cargo,
     text: text,
     section: 'build-dependencies',
     line: _fluauBuildDep,
     createSection: true,
   );
+  report.cargoBuildDeps = buildDeps.status;
 }
 
 /// Insert [line] under `[section]` when that section does not already define `fluau`.
-String _ensureTomlKey({
+({String text, String status}) _ensureTomlKey({
   required File cargo,
   required String text,
   required String section,
@@ -234,8 +284,10 @@ String _ensureTomlKey({
   bool createSection = false,
 }) {
   if (_sectionHasKey(text, section, 'fluau')) {
-    stdout.writeln('Cargo.toml [$section] already lists fluau — leaving in place');
-    return text;
+    stdout.writeln(
+      'Cargo.toml [$section]: unchanged (already configured)',
+    );
+    return (text: text, status: 'unchanged');
   }
   final header = RegExp('^\\[$section\\]\\s*\$', multiLine: true);
   final match = header.firstMatch(text);
@@ -245,19 +297,19 @@ String _ensureTomlKey({
         'Warning: no [$section] section in ${cargo.path} — add manually:\n'
         '  $line',
       );
-      return text;
+      return (text: text, status: 'warning (missing section)');
     }
     final updated = '${text.trimRight()}\n\n[$section]\n$line\n';
     cargo.writeAsStringSync(updated);
-    stdout.writeln('Added [$section] with $line to ${cargo.path}');
-    return updated;
+    stdout.writeln('Cargo.toml [$section]: created with fluau');
+    return (text: updated, status: 'created');
   }
   final insertAt = match.end;
   final updated =
       '${text.substring(0, insertAt)}\n$line${text.substring(insertAt)}';
   cargo.writeAsStringSync(updated);
-  stdout.writeln('Added $line under [$section] in ${cargo.path}');
-  return updated;
+  stdout.writeln('Cargo.toml [$section]: added fluau');
+  return (text: updated, status: 'updated');
 }
 
 bool _sectionHasKey(String text, String section, String key) {
@@ -271,18 +323,18 @@ bool _sectionHasKey(String text, String section, String key) {
       .hasMatch(body);
 }
 
-void _ensureBuildRs(String crateRoot) {
+void _ensureBuildRs(String crateRoot, _BootstrapReport report) {
   final buildRs = File(_join(crateRoot, 'build.rs'));
   if (!buildRs.existsSync()) {
     buildRs.writeAsStringSync(_buildRsOneLiner);
-    stdout.writeln('Created ${buildRs.path} with fluau::emit_host_stubs()');
+    stdout.writeln('build.rs: created with fluau::emit_host_stubs()');
+    report.buildRs = 'created';
     return;
   }
   final text = buildRs.readAsStringSync();
   if (text.contains('emit_host_stubs')) {
-    stdout.writeln(
-      'build.rs already calls emit_host_stubs — leaving in place: ${buildRs.path}',
-    );
+    stdout.writeln('build.rs: unchanged (already configured)');
+    report.buildRs = 'unchanged';
     return;
   }
   final mainFn = RegExp(r'fn\s+main\s*\(\s*\)\s*\{');
@@ -292,36 +344,43 @@ void _ensureBuildRs(String crateRoot) {
       'Warning: ${buildRs.path} has no `fn main()` — add this inside main:\n'
       '  fluau::emit_host_stubs();',
     );
+    report.buildRs = 'warning (no fn main)';
     return;
   }
   final updated =
       '${text.substring(0, match.end)}\n    fluau::emit_host_stubs();'
       '${text.substring(match.end)}';
   buildRs.writeAsStringSync(updated);
-  stdout.writeln('Injected fluau::emit_host_stubs() into ${buildRs.path}');
+  stdout.writeln('build.rs: injected fluau::emit_host_stubs()');
+  report.buildRs = 'updated';
 }
 
-void _stampRustApiIfMissing(String apiModule) {
+/// Returns true if a new Rust API module was created.
+bool _stampRustApiIfMissing(String apiModule) {
   final file = File(apiModule);
   if (file.existsSync()) {
-    stdout.writeln('Rust api module already exists — leaving in place: $apiModule');
-    return;
+    stdout.writeln(
+      'Rust API: kept existing façade (not overwritten): $apiModule',
+    );
+    return false;
   }
   file.parent.createSync(recursive: true);
   file.writeAsStringSync(_rustApiTemplate);
-  stdout.writeln('Created Rust api module: $apiModule');
+  stdout.writeln('Rust API: created $apiModule');
+  return true;
 }
 
 /// Drop stale `HostApiInfo.path` from an existing stamped façade.
-void _migrateRustHostApiInfoPath(String apiModule) {
+/// Returns true if the file was modified.
+bool _migrateRustHostApiInfoPath(String apiModule) {
   final file = File(apiModule);
-  if (!file.existsSync()) return;
+  if (!file.existsSync()) return false;
   var text = file.readAsStringSync();
   if (!RegExp(
     r'struct\s+HostApiInfo\s*\{[^}]*pub\s+path\s*:',
     dotAll: true,
   ).hasMatch(text)) {
-    return;
+    return false;
   }
   final before = text;
   text = text.replaceAllMapped(
@@ -344,23 +403,28 @@ void _migrateRustHostApiInfoPath(String apiModule) {
       'Warning: $apiModule still looks like it has HostApiInfo.path — '
       'remove `pub path` manually (id is grant key and Lua path).',
     );
-    return;
+    return false;
   }
   file.writeAsStringSync(text);
-  stdout.writeln('Migrated HostApiInfo.path out of $apiModule');
+  stdout.writeln('Rust API: migrated HostApiInfo.path out of $apiModule');
+  return true;
 }
 
 /// Inject ARB strings / locale FRB entry points into an existing Rust façade.
 ///
 /// Hosts customize `ensure()` / setup — we never overwrite the whole module.
-void _migrateRustPluginStringsApis(String apiModule) {
+/// Returns true if the file was modified.
+bool _migrateRustPluginStringsApis(String apiModule) {
   final file = File(apiModule);
-  if (!file.existsSync()) return;
+  if (!file.existsSync()) return false;
   var text = file.readAsStringSync();
   if (text.contains('fn register_plugin_strings') &&
       text.contains('fn start_registered_plugin_locale') &&
       text.contains('fn start_registered_plugin_with_grants_locale')) {
-    return;
+    stdout.writeln(
+      'Rust API: façade already has plugin strings/locale APIs',
+    );
+    return false;
   }
 
   final useEnsure = _rustFnBodyContains(text, 'register_plugin', 'ensure()') ||
@@ -388,7 +452,7 @@ $ensureLine    core::register_plugin_strings(&plugin_id, &bundle_json)
         'Warning: could not insert register_plugin_strings into $apiModule — '
         'add it manually (see fluau example rust/src/api/plugin.rs).',
       );
-      return;
+      return false;
     }
     text = inserted;
     changed = true;
@@ -444,12 +508,12 @@ $ensureLine    core::start_registered_plugin_with_grants_locale(&plugin_id, gran
     }
   }
 
-  if (!changed) return;
+  if (!changed) return false;
   file.writeAsStringSync(text);
   stdout.writeln(
-    'Migrated plugin strings/locale FRB APIs into $apiModule '
-    '(run flutter_rust_bridge_codegen generate next)',
+    'Rust API: migrated plugin strings/locale FRB APIs into $apiModule',
   );
+  return true;
 }
 
 /// Whether [needle] appears inside the body of `pub fn [fnName]`.
@@ -484,8 +548,7 @@ int _rustFnBodyStart(String source, String fnName) {
   );
   // Prefer the exact fn name not followed by `_locale` / `_strings` suffix.
   for (final m in re.allMatches(source)) {
-    final afterName = source.substring(m.end - 1); // at '('
-    // Ensure we matched the bare name: check char before '(' is end of name
+    // Ensure we matched the bare name: check char after name is not an identifier.
     final nameStart = source.lastIndexOf(fnName, m.end);
     if (nameStart < 0) continue;
     final after = nameStart + fnName.length;
@@ -532,14 +595,15 @@ int _matchingBraceEnd(String source, int openBrace) {
 }
 
 /// Ensure `pub mod <stem>;` in the sibling `api/mod.rs` when api_module is under `api/`.
-void _ensureApiModDecl(String apiModule, String stem) {
+void _ensureApiModDecl(String apiModule, String stem, _BootstrapReport report) {
   final normalized = apiModule.replaceAll('\\', '/');
   final apiDirMarker = '/api/';
   final idx = normalized.lastIndexOf(apiDirMarker);
   if (idx < 0) {
     stdout.writeln(
-      'Note: api_module is not under …/api/ — skip mod.rs registration',
+      'api/mod.rs: skipped (api_module is not under …/api/)',
     );
+    report.apiMod = 'skipped (not under api/)';
     return;
   }
   final apiDir = normalized.substring(0, idx + apiDirMarker.length - 1);
@@ -552,32 +616,40 @@ void _ensureApiModDecl(String apiModule, String stem) {
   if (modRs.existsSync()) {
     final text = modRs.readAsStringSync();
     if (already.hasMatch(text)) {
-      stdout.writeln('api/mod.rs already declares mod $stem — leaving in place');
+      stdout.writeln('api/mod.rs: unchanged (already declares mod $stem)');
+      report.apiMod = 'unchanged';
       return;
     }
     final trimmed = text.trimRight();
     final next = trimmed.isEmpty ? '$decl\n' : '$trimmed\n$decl\n';
     modRs.writeAsStringSync(next);
-    stdout.writeln('Registered `$decl` in ${modRs.path}');
+    stdout.writeln('api/mod.rs: registered `$decl`');
+    report.apiMod = 'updated';
     return;
   }
 
   modRs.parent.createSync(recursive: true);
   modRs.writeAsStringSync('$decl\n');
-  stdout.writeln('Created ${modRs.path} with `$decl`');
+  stdout.writeln('api/mod.rs: created with `$decl`');
+  report.apiMod = 'created';
 }
 
 /// Always overwrite the stamped Dart bridge adapter (`.g.dart` — do not hand-edit).
-void _stampDartAdapter(String bridgePath, String frbImport) {
+void _stampDartAdapter(
+  String bridgePath,
+  String frbImport,
+  _BootstrapReport report,
+) {
   final file = File(bridgePath);
   file.parent.createSync(recursive: true);
   final existed = file.existsSync();
   file.writeAsStringSync(_dartAdapterTemplate(frbImport));
   stdout.writeln(
     existed
-        ? 'Rewrote Dart adapter: $bridgePath'
-        : 'Wrote Dart adapter: $bridgePath',
+        ? 'Dart bridge: rewritten $bridgePath'
+        : 'Dart bridge: wrote $bridgePath',
   );
+  report.dartBridge = existed ? 'rewritten' : 'created';
 }
 
 const _rustApiTemplate = r'''//! Stamped FRB façade — forwards to fluau.

@@ -1,3 +1,10 @@
+## 0.1.22
+
+- Bootstrap console output: explicit per-step outcomes (kept / unchanged /
+  migrated / rewritten), end-of-run Summary, and Next steps that require
+  FRB generate only when the Rust façade was created or migrated.
+- Fix unused local in bootstrap (`_rustFnBodyStart`).
+
 ## 0.1.21
 
 - Bootstrap **migrates** existing Rust FRB façades: injects
