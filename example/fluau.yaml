@@ -7,8 +7,8 @@ rust:
   crate_root: rust/
   # Stamped #[frb] forward module (thin façade over fluau).
   api_module: src/api/plugin.rs
-  # Path (from crate_root) to demo HostAPI sources for Luau stub emission.
-  host_apis: src/demo_host
+  # Optional stub scan root relative to crate (default: full src/).
+  # host_apis: src/demo_host
 
 dart:
   # Generated Dart fluau root (bridge + widget_serializers.g.dart).

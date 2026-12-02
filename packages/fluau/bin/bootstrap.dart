@@ -27,6 +27,13 @@ const _defaultApiModule = 'src/api/fluau.rs';
 const _defaultLuaRoot = 'lib/fluau/';
 const _defaultFrbVersion = '2.13.0';
 const _fluauCargoDep = 'fluau = "0.1"';
+const _fluauBuildDep =
+    'fluau = { version = "0.1", default-features = false, features = ["stub-gen"] }';
+const _buildRsOneLiner = '''
+fn main() {
+    fluau::emit_host_stubs();
+}
+''';
 
 final _starterYaml = '''
 # Optional — omit fluau.yaml to use these defaults.
@@ -34,9 +41,12 @@ final _starterYaml = '''
 rust:
   crate_root: $_defaultCrateRoot
   api_module: $_defaultApiModule
+  # host_apis: src/demo_host   # optional stub scan root (default: full src/)
 dart:
   lua_root: $_defaultLuaRoot
   # bridge_adapter defaults to <lua_root>/fluau_bridge.g.dart
+# stubs:
+#   host_d_luau: assets/plugins/_types/host.d.luau
 frb_version: "$_defaultFrbVersion"
 '''.trim();
 
@@ -60,7 +70,9 @@ void main(List<String> args) async {
         '  dart.frb_plugin_import:  package:<pubspec.name>/src/rust/api/<stem>.dart\n'
         '  frb_version:             $_defaultFrbVersion\n'
         '\n'
-        'Also: ensures pub mod <stem> in api/mod.rs and fluau in Cargo.toml.\n'
+        'Also: ensures pub mod <stem> in api/mod.rs, fluau in Cargo.toml,\n'
+        'build.rs with emit_host_stubs(), and stub-gen under [build-dependencies].\n'
+        'Re-run after upgrading fluau so stamped façades stay aligned.\n'
         '\n'
         'Create fluau.yaml to override paths. Example starter:\n'
         '\n'
@@ -124,14 +136,18 @@ void main(List<String> args) async {
     }
   }
 
-  _ensureCargoDep(crateRoot);
+  _ensureCargoDeps(crateRoot);
+  _ensureBuildRs(crateRoot);
   _stampRustApiIfMissing(apiModule);
+  _migrateRustHostApiInfoPath(apiModule);
   _ensureApiModDecl(apiModule, moduleStem);
   _stampDartAdapter(bridgePath, frbImport);
+  _migrateDartHostApiInfoPath(bridgePath);
 
   stdout.writeln('Stamped:');
   stdout.writeln('  Rust api:  $apiModule');
   stdout.writeln('  Dart bridge adapter: $bridgePath');
+  stdout.writeln('  build.rs:  ${_join(crateRoot, 'build.rs')}');
   stdout.writeln('  FRB import: $frbImport');
   stdout.writeln('FRB version pin: $frbVersion');
   stdout.writeln(
@@ -185,32 +201,102 @@ String? _readPubspecPackageName(String root) {
   return null;
 }
 
-void _ensureCargoDep(String crateRoot) {
+void _ensureCargoDeps(String crateRoot) {
   final cargo = File(_join(crateRoot, 'Cargo.toml'));
   if (!cargo.existsSync()) {
     stderr.writeln('Warning: no Cargo.toml at $crateRoot — skip dep check');
     return;
   }
-  final text = cargo.readAsStringSync();
-  // Any `fluau =` dependency key (dependencies or build-dependencies).
-  if (RegExp(r'^\s*fluau\s*=', multiLine: true).hasMatch(text)) {
-    stdout.writeln('Cargo.toml already lists fluau — leaving in place');
-    return;
+  var text = cargo.readAsStringSync();
+  text = _ensureTomlKey(
+    cargo: cargo,
+    text: text,
+    section: 'dependencies',
+    line: _fluauCargoDep,
+  );
+  _ensureTomlKey(
+    cargo: cargo,
+    text: text,
+    section: 'build-dependencies',
+    line: _fluauBuildDep,
+    createSection: true,
+  );
+}
+
+/// Insert [line] under `[section]` when that section does not already define `fluau`.
+String _ensureTomlKey({
+  required File cargo,
+  required String text,
+  required String section,
+  required String line,
+  bool createSection = false,
+}) {
+  if (_sectionHasKey(text, section, 'fluau')) {
+    stdout.writeln('Cargo.toml [$section] already lists fluau — leaving in place');
+    return text;
   }
-  final depsHeader = RegExp(r'^\[dependencies\]\s*$', multiLine: true);
-  final match = depsHeader.firstMatch(text);
+  final header = RegExp('^\\[$section\\]\\s*\$', multiLine: true);
+  final match = header.firstMatch(text);
   if (match == null) {
-    stderr.writeln(
-      'Warning: no [dependencies] section in $cargo — add manually:\n'
-      '  $_fluauCargoDep',
-    );
-    return;
+    if (!createSection) {
+      stderr.writeln(
+        'Warning: no [$section] section in ${cargo.path} — add manually:\n'
+        '  $line',
+      );
+      return text;
+    }
+    final updated = '${text.trimRight()}\n\n[$section]\n$line\n';
+    cargo.writeAsStringSync(updated);
+    stdout.writeln('Added [$section] with $line to ${cargo.path}');
+    return updated;
   }
   final insertAt = match.end;
   final updated =
-      '${text.substring(0, insertAt)}\n$_fluauCargoDep${text.substring(insertAt)}';
+      '${text.substring(0, insertAt)}\n$line${text.substring(insertAt)}';
   cargo.writeAsStringSync(updated);
-  stdout.writeln('Added $_fluauCargoDep to $cargo');
+  stdout.writeln('Added $line under [$section] in ${cargo.path}');
+  return updated;
+}
+
+bool _sectionHasKey(String text, String section, String key) {
+  final header = RegExp('^\\[$section\\]\\s*\$', multiLine: true);
+  final match = header.firstMatch(text);
+  if (match == null) return false;
+  final rest = text.substring(match.end);
+  final nextSection = RegExp(r'^\[', multiLine: true).firstMatch(rest);
+  final body = nextSection == null ? rest : rest.substring(0, nextSection.start);
+  return RegExp('^\\s*${RegExp.escape(key)}\\s*=', multiLine: true)
+      .hasMatch(body);
+}
+
+void _ensureBuildRs(String crateRoot) {
+  final buildRs = File(_join(crateRoot, 'build.rs'));
+  if (!buildRs.existsSync()) {
+    buildRs.writeAsStringSync(_buildRsOneLiner);
+    stdout.writeln('Created ${buildRs.path} with fluau::emit_host_stubs()');
+    return;
+  }
+  final text = buildRs.readAsStringSync();
+  if (text.contains('emit_host_stubs')) {
+    stdout.writeln(
+      'build.rs already calls emit_host_stubs — leaving in place: ${buildRs.path}',
+    );
+    return;
+  }
+  final mainFn = RegExp(r'fn\s+main\s*\(\s*\)\s*\{');
+  final match = mainFn.firstMatch(text);
+  if (match == null) {
+    stderr.writeln(
+      'Warning: ${buildRs.path} has no `fn main()` — add this inside main:\n'
+      '  fluau::emit_host_stubs();',
+    );
+    return;
+  }
+  final updated =
+      '${text.substring(0, match.end)}\n    fluau::emit_host_stubs();'
+      '${text.substring(match.end)}';
+  buildRs.writeAsStringSync(updated);
+  stdout.writeln('Injected fluau::emit_host_stubs() into ${buildRs.path}');
 }
 
 void _stampRustApiIfMissing(String apiModule) {
@@ -222,6 +308,44 @@ void _stampRustApiIfMissing(String apiModule) {
   file.parent.createSync(recursive: true);
   file.writeAsStringSync(_rustApiTemplate);
   stdout.writeln('Created Rust api module: $apiModule');
+}
+
+/// Drop stale `HostApiInfo.path` from an existing stamped façade.
+void _migrateRustHostApiInfoPath(String apiModule) {
+  final file = File(apiModule);
+  if (!file.existsSync()) return;
+  var text = file.readAsStringSync();
+  if (!RegExp(
+    r'struct\s+HostApiInfo\s*\{[^}]*pub\s+path\s*:',
+    dotAll: true,
+  ).hasMatch(text)) {
+    return;
+  }
+  final before = text;
+  text = text.replaceAllMapped(
+    RegExp(r'(pub\s+struct\s+HostApiInfo\s*\{)([^}]*)(\})', dotAll: true),
+    (m) {
+      final body =
+          m[2]!.replaceAll(RegExp(r'\n[ \t]*pub path:\s*String,'), '');
+      return '${m[1]}$body${m[3]}';
+    },
+  );
+  text = text.replaceAllMapped(
+    RegExp(r'(HostApiInfo\s*\{)([^}]*)(\})', dotAll: true),
+    (m) {
+      final body = m[2]!.replaceAll(RegExp(r'\n?[ \t]*path:\s*[^,]+,'), '');
+      return '${m[1]}$body${m[3]}';
+    },
+  );
+  if (text == before) {
+    stderr.writeln(
+      'Warning: $apiModule still looks like it has HostApiInfo.path — '
+      'remove `pub path` manually (id is grant key and Lua path).',
+    );
+    return;
+  }
+  file.writeAsStringSync(text);
+  stdout.writeln('Migrated HostApiInfo.path out of $apiModule');
 }
 
 /// Ensure `pub mod <stem>;` in the sibling `api/mod.rs` when api_module is under `api/`.
@@ -274,6 +398,36 @@ void _stampDartAdapter(String bridgePath, String frbImport) {
   }
   file.writeAsStringSync(_dartAdapterTemplate(frbImport));
   stdout.writeln('Wrote Dart adapter: $bridgePath');
+}
+
+/// Drop stale `path: i.path` from HostApiInfoDto mapping in the Dart adapter.
+void _migrateDartHostApiInfoPath(String bridgePath) {
+  final file = File(bridgePath);
+  if (!file.existsSync()) return;
+  var text = file.readAsStringSync();
+  if (!RegExp(r'HostApiInfoDto\s*\([^)]*path\s*:', dotAll: true).hasMatch(text)) {
+    return;
+  }
+  final before = text;
+  text = text.replaceAllMapped(
+    RegExp(r'HostApiInfoDto\s*\(\s*([^)]*)\)', dotAll: true),
+    (m) {
+      var args = m[1]!;
+      args = args.replaceAll(RegExp(r',?\s*path:\s*[^,\)]+'), '');
+      args = args.replaceAll(RegExp(r',\s*,'), ',');
+      args = args.trim().replaceAll(RegExp(r'^,\s*'), '');
+      return 'HostApiInfoDto($args)';
+    },
+  );
+  if (text == before) {
+    stderr.writeln(
+      'Warning: $bridgePath still maps HostApiInfoDto.path — '
+      'remove `path: i.path` manually.',
+    );
+    return;
+  }
+  file.writeAsStringSync(text);
+  stdout.writeln('Migrated HostApiInfoDto.path out of $bridgePath');
 }
 
 const _rustApiTemplate = r'''//! Stamped FRB façade — forwards to fluau.

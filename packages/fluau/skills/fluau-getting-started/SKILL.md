@@ -13,7 +13,7 @@ description: >-
 * Always depend on both the Dart package `fluau` (pub.dev) and the Rust crate `fluau` (crates.io). Patch versions need not match within `0.1` (e.g. Dart `^0.1.14` + crates `0.1.2` is fine).
 * Prefer the published docs for deep dives: [Getting started](https://github.com/c4rl2s0n/fluau/blob/main/docs/GETTING_STARTED.md).
 * For a runnable demo, clone the monorepo and run the `example/` app — do not assume widgets ship inside the Dart package.
-* After upgrading `fluau`, re-run `dart run skills@ get` so agent skills match the package.
+* After upgrading `fluau`, re-run `dart run skills@ get` so agent skills match the package, and `dart run fluau:bootstrap` so stamped façades / `build.rs` stay aligned.
 
 ## Examples
 

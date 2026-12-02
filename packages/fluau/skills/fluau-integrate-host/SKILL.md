@@ -15,8 +15,8 @@ description: >-
 * `dart run fluau:bootstrap` stamps `lib/fluau/fluau_bridge.g.dart` (via `dart.lua_root`) → import `package:<pubspec.name>/fluau/fluau_bridge.g.dart`. Always `LuaPluginBridge.bind(FrbLuaPluginBridge())` after `RustLib.init()`. **Never** `bind(LuaPluginBridge.instance)` — that throws `StateError`.
 * Always pass a host-owned `buildWidget` into `LuaPlugin` / `LuaPluginView` — fluau ships **no** default UI catalog; import `lib/fluau/widget_serializers.g.dart` and use generated `LuaWidgetRegistry.buildFromMap`.
 * Always persist permission decisions with a `PluginGrantStore` (memory is ephemeral; prefer a custom or file store for real apps).
-* Use `dart run fluau:bootstrap` to stamp glue (`fluau.yaml` optional). Then run `flutter_rust_bridge_codegen generate` when FRB APIs change.
-* For `build.rs` stub emission, add crates.io `fluau` with `stub-gen` in `build-dependencies`.
+* Use `dart run fluau:bootstrap` to stamp glue (`fluau.yaml` optional): FRB façade, Dart adapter, `build.rs` + stub-gen build-dep. Re-run after upgrading fluau. Then `flutter_rust_bridge_codegen generate` when FRB APIs change.
+* Host stubs: `fluau::emit_host_stubs()` in `build.rs` → `host.d.luau`. UI stubs: `fluau_codegen` → `ui.d.luau`.
 * Version pairing: Dart `fluau: ^0.1.14` + crates `fluau = "0.1"` (crates.io **0.1.2+** re-exports `fluau::mlua` / `fluau::serde_json` for generated `lua_engine` and HostAPI macros) — patch numbers need not match. Prefer those re-exports; do not add a direct `mlua` dependency for HostAPIs.
 
 Docs: [Integration](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/INTEGRATION.md),

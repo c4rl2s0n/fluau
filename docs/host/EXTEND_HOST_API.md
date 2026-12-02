@@ -14,8 +14,10 @@ logging sinks, and similar.
    chain `.intent` / `.constraint` / `.prepare` / `.cleanup` as needed.
 3. Call `PermissionGate::require` / `require_with` on every privileged path
    using the same `id` string.
-4. Rebuild — Luau stubs refresh from the app’s `build.rs` (and related codegen),
-   not from `fluau.yaml`.
+4. Rebuild — `fluau::emit_host_stubs()` in `build.rs` refreshes `host.d.luau`
+   (scans crate `src/` by default; optional `rust.host_apis` /
+   `stubs.host_d_luau` in `fluau.yaml`). UI stubs still come from
+   `fluau_codegen`.
 
 ### `id` is the single identity
 

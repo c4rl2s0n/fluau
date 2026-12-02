@@ -22,15 +22,16 @@ and to `frb_version` in [`fluau.yaml`](FLUAU_YAML.md) when you set one.
 
 ## Steps
 
-1. Add the Dart `fluau` package. Bootstrap adds `fluau = "0.1"` to
-   `Cargo.toml` when missing (default `runtime` feature). For `build.rs` stub
-   generation, also depend on `fluau` with
-   `default-features = false, features = ["stub-gen"]`.
+1. Add the Dart `fluau` package. Bootstrap stamps both Cargo lines when missing:
+   runtime `fluau = "0.1"` under `[dependencies]`, and
+   `default-features = false, features = ["stub-gen"]` under
+   `[build-dependencies]`, plus a one-line `build.rs` calling
+   `fluau::emit_host_stubs()` (writes `host.d.luau`; codegen owns `ui.d.luau`).
 2. Optionally create [`fluau.yaml`](FLUAU_YAML.md) when stamp paths differ from
    bootstrap defaults (`src/api/fluau.rs`, inferred FRB import).
 3. Implement HostAPIs and call `fluau::setup(...)` once at process start
    (see Runtime setup below; example lives in `example/rust/src/demo_host`).
-4. Stamp glue and bind (see below).
+4. Stamp glue and bind (see below). Re-run bootstrap after upgrading fluau.
 
 ## Runtime setup
 
@@ -77,7 +78,9 @@ Plugin FRB entry points may call the same `ensure` again; it stays idempotent.
 for `fluau::mlua` / `fluau::serde_json` re-exports) is supported — patch
 numbers need not match within `0.1`. Use those re-exports from generated
 `lua_engine` and optional HostAPI code; run `cargo update -p fluau` if a
-lockfile still pins 0.1.0.
+lockfile still pins 0.1.0. After a package upgrade, re-run
+`dart run fluau:bootstrap` so façades / adapters (and `build.rs`) pick up
+stamp contract changes.
 
 <!-- fluau:include-begin id="bootstrap-bind" -->
 ### Bootstrap and bind

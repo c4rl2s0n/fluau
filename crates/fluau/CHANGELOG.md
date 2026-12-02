@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Add `fluau::emit_host_stubs()` under `stub-gen`: scan crate `src/` (optional
+  `rust.host_apis` override), read `stubs.host_d_luau` from `fluau.yaml`, and
+  write `host.d.luau` from app `build.rs` in one call.
+
 ## 0.1.4
 
 - **Breaking:** Host API identity is a single `id` (grants + Lua path + stubs).

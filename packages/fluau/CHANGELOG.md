@@ -1,3 +1,11 @@
+## 0.1.17
+
+- Bootstrap stamps `build.rs` (`fluau::emit_host_stubs()`) and a stub-gen
+  `[build-dependencies]` line; injects into existing `fn main` when safe.
+- Bootstrap migrates stale `HostApiInfo.path` / `path: i.path` from existing
+  façades and Dart adapters. Re-run after upgrading fluau.
+- Align with crates.io `fluau` 0.1.5.
+
 ## 0.1.16
 
 - **Breaking:** `HostApiInfoDto` drops `path` (id is grant key and Lua path).

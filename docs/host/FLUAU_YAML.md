@@ -15,7 +15,14 @@ inferred as `package:<pubspec.name>/src/rust/api/fluau.dart`.
 Bootstrap also:
 
 - Registers `pub mod fluau;` in `rust/src/api/mod.rs` when missing
-- Adds `fluau = "0.1"` under `[dependencies]` in `Cargo.toml` when missing
+- Adds `fluau = "0.1"` under `[dependencies]` when missing
+- Adds `fluau` with `default-features = false, features = ["stub-gen"]` under
+  `[build-dependencies]` when missing
+- Stamps or injects `build.rs` calling `fluau::emit_host_stubs()`
+- Migrates stale `HostApiInfo.path` out of existing façades / Dart adapters
+
+**After upgrading** the Dart/crates.io fluau packages, re-run
+`dart run fluau:bootstrap` so stamped glue stays aligned.
 
 Add a config file when your Rust crate path, façade path, adapter path, or
 codegen layout differs from those defaults — or to override
@@ -52,7 +59,8 @@ frb_version: "2.13.0"
 | Consumer | Keys |
 |----------|------|
 | `fluau:bootstrap` | `rust.crate_root`, `rust.api_module`, `dart.lua_root`, `dart.bridge_adapter`, `dart.frb_plugin_import`, `frb_version` |
-| `fluau_codegen` | `rust.crate_root` → rust-out `<crate_root>/src`; `dart.lua_root` → `widget_serializers.g.dart`; `codegen.input` / `widgets` / `luau_out` / `dart_out`; if `codegen.luau_out` omitted, parent of `stubs.ui_d_luau` |
+| `fluau_codegen` | `rust.crate_root` → rust-out `<crate_root>/src`; `dart.lua_root` → `widget_serializers.g.dart`; `codegen.input` / `widgets` / `luau_out` / `dart_out`; if `codegen.luau_out` omitted, parent of `stubs.ui_d_luau` → **`ui.d.luau`** |
+| App `build.rs` (`fluau::emit_host_stubs`) | `stubs.host_d_luau` (default `assets/plugins/_types/host.d.luau`); optional `rust.host_apis` scan root (default full crate `src/`) → **`host.d.luau`** |
 
 Omit any key to keep its default. Path resolution for codegen:
 **CLI flags > fluau.yaml > built-in defaults**.
@@ -65,10 +73,11 @@ Worked example: [`example/fluau.yaml`](../../example/fluau.yaml) (still uses
 
 | Output | Config key | Behavior |
 |--------|------------|----------|
-| Rust FRB façade | `rust.crate_root` + `rust.api_module` | Created if missing; left alone if present |
+| Rust FRB façade | `rust.crate_root` + `rust.api_module` | Created if missing; migrates stale `HostApiInfo.path` if present |
 | `api/mod.rs` | derived from `api_module` stem | Ensures `pub mod <stem>;` |
-| `Cargo.toml` | — | Adds `fluau = "0.1"` under `[dependencies]` if missing |
-| Dart `FrbLuaPluginBridge` | `dart.bridge_adapter` + inferred/override import | Written if missing / not already a valid adapter |
+| `Cargo.toml` | — | Runtime dep + stub-gen build-dep when missing |
+| `build.rs` | — | One-liner `emit_host_stubs()` if missing; injects into existing `fn main` when safe |
+| Dart `FrbLuaPluginBridge` | `dart.bridge_adapter` + inferred/override import | Written if missing; migrates stale `path: i.path` |
 
 ## Codegen
 

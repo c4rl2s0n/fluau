@@ -17,7 +17,7 @@ dependencies:
 ```
 
 Also depend on the Rust crate [`fluau`](https://crates.io/crates/fluau)
-(default features for runtime; `stub-gen` in `build-dependencies`). Use
+(default features for runtime; bootstrap stamps `stub-gen` build-dep + `build.rs`). Use
 [`fluau_codegen`](https://pub.dev/packages/fluau_codegen) to regenerate UI/capability
 bindings.
 

@@ -28,8 +28,19 @@ fluau = { version = "0.1", default-features = false, features = ["stub-gen"] }
 ```
 
 ```rust
+// build.rs — stamped by `dart run fluau:bootstrap`
+fn main() {
+    fluau::emit_host_stubs();
+}
+```
+
+```rust
 use fluau::{setup, SetupOptions, host_module};
 ```
+
+`emit_host_stubs` (behind `stub-gen`) scans the crate `src/` tree and writes
+`host.d.luau` using `fluau.yaml` (`stubs.host_d_luau`, optional `rust.host_apis`).
+Bootstrap stamps the build-dep line and `build.rs` so you do not hand-wire them.
 
 Proc-macros also live in [`fluau_macros`](https://crates.io/crates/fluau_macros);
 prefer the re-exports from this crate.

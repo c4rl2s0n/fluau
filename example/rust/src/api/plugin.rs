@@ -3,8 +3,7 @@
 //! Thin façade over `fluau` — stamped by bootstrap in packaged apps.
 
 use fluau::{
-    self as core,
-    HostApiPermission as RegistryHostApiPermission, PluginGrants as RegistryGrants,
+    self as core, HostApiPermission as RegistryHostApiPermission, PluginGrants as RegistryGrants,
     PluginManifest as RegistryManifest, PluginModule as RegistryModule,
     PluginPermissions as RegistryPermissions, PluginResponse as SessionPluginResponse,
 };
@@ -248,11 +247,7 @@ pub fn plugin_on_event(
 }
 
 /// Async so capability calls that hit the network stay off the UI thread.
-pub fn call_plugin(
-    plugin_id: String,
-    method: String,
-    args_json: String,
-) -> Result<String, String> {
+pub fn call_plugin(plugin_id: String, method: String, args_json: String) -> Result<String, String> {
     ensure();
     core::call_plugin(&plugin_id, &method, &args_json)
 }

@@ -73,5 +73,6 @@ pub use serde_json;
 
 #[cfg(feature = "stub-gen")]
 pub use stub_gen::{
-    generate_luau_stubs, emit_luau, parse_directory, parse_source, HostApiModel, ParseError,
+    emit_host_stubs, emit_luau, generate_luau_stubs, parse_directory, parse_source, HostApiModel,
+    ParseError,
 };
