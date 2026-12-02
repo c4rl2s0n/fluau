@@ -13,7 +13,7 @@ Full monorepo docs (example walkthrough, architecture): see the
 
 ```yaml
 dependencies:
-  fluau: ^0.1.14
+  fluau: ^0.1.20
 ```
 
 Also depend on the Rust crate [`fluau`](https://crates.io/crates/fluau)
@@ -38,8 +38,11 @@ Pass your UI catalog into `LuaPlugin` / `LuaPluginView` via `buildWidget` — th
 package does **not** ship default widgets. See
 [fluau.yaml](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/FLUAU_YAML.md),
 [UI catalog](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/UI_CATALOG.md),
-and
-[plugin permissions](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/PLUGIN_PERMISSIONS.md).
+[plugin permissions](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/PLUGIN_PERMISSIONS.md)
+(`Fluau` / HostAPI labels), and
+[plugin strings](https://github.com/c4rl2s0n/fluau/blob/main/docs/plugin/STRINGS.md)
+(ARB → Lua `strings`). Re-run `dart run fluau:bootstrap` after upgrading —
+it **overwrites** the generated `fluau_bridge.g.dart` adapter.
 
 ## What this package provides
 

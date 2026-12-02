@@ -66,21 +66,27 @@ In the example, a `#[frb(init)]` hook runs `ensure_runtime()` during
 `RustLib.init()`, which calls `setup` (with `ui_setup`) behind a `Once`.
 Plugin FRB entry points may call the same `ensure` again; it stays idempotent.
 
-`dart run fluau:bootstrap` stamps `lib/fluau/fluau_bridge.g.dart` by default
-(override via `fluau.yaml` `dart.lua_root` / `dart.bridge_adapter`). Import
+`dart run fluau:bootstrap` **always rewrites** `lib/fluau/fluau_bridge.g.dart`
+by default (override path via `fluau.yaml` `dart.lua_root` /
+`dart.bridge_adapter`). That file is **generated — do not hand-edit**. Import
 `package:<pubspec.name>/fluau/fluau_bridge.g.dart` and bind **that** adapter:
 
 `LuaPluginBridge.bind(FrbLuaPluginBridge())`. Never
 `bind(LuaPluginBridge.instance)` — that reads the unbound singleton and throws
 `StateError`. After a correct bind, `instance` forwards to FRB.
 
-**Versions:** Dart `fluau: ^0.1.14` with crates.io `fluau = "0.1"` (**0.1.2+**
+Wrap the widget tree with [`Fluau`](PLUGIN_PERMISSIONS.md#fluaustrings--fluau)
+(`strings` / `locale`) for grant chrome and plugin ARB locale. Plugin UI copy:
+[plugin/STRINGS.md](../plugin/STRINGS.md). HostAPI grant labels:
+[PLUGIN_PERMISSIONS.md](PLUGIN_PERMISSIONS.md#fluaustrings--fluau).
+
+**Versions:** Dart `fluau: ^0.1.20` with crates.io `fluau = "0.1"` (**0.1.2+**
 for `fluau::mlua` / `fluau::serde_json` re-exports) is supported — patch
 numbers need not match within `0.1`. Use those re-exports from generated
 `lua_engine` and optional HostAPI code; run `cargo update -p fluau` if a
 lockfile still pins 0.1.0. After a package upgrade, re-run
-`dart run fluau:bootstrap` so façades / adapters (and `build.rs`) pick up
-stamp contract changes.
+`dart run fluau:bootstrap` so the Dart bridge adapter (and façades /
+`build.rs`) pick up stamp contract changes.
 
 <!-- fluau:include-begin id="bootstrap-bind" -->
 ### Bootstrap and bind

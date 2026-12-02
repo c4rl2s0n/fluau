@@ -2,6 +2,10 @@
 
 Plugin UI copy uses **ARB** files and a Lua global named **`strings`** (not Flutter `gen-l10n`).
 
+**Not for HostAPIs.** Grant-sheet labels for `host.log` / `host.http` / … are
+host-owned (`FluauStrings.hostApiLabels` + Rust `summary`). See
+[host/PLUGIN_PERMISSIONS.md](../host/PLUGIN_PERMISSIONS.md#fluaustrings--fluau).
+
 ## Layout
 
 ```text
@@ -59,4 +63,6 @@ Defaults: `strings/` (or `l10n/`), locale from `locales.default`, output `_types
 3. Host injects the Lua `strings` table **before** sandbox (plain strings + format callables).
 4. Locale is bound at session start; recreate the session to change locale.
 
-Host chrome (grant sheet, loading/error) uses Dart [`FluauStrings`](../host/PLUGIN_PERMISSIONS.md) / [`Fluau`](../host/INTEGRATION.md), separate from plugin ARB.
+Host chrome (grant sheet, loading/error) uses Dart
+[`FluauStrings`](../host/PLUGIN_PERMISSIONS.md#fluaustrings--fluau) /
+[`Fluau`](../host/INTEGRATION.md), separate from plugin ARB.

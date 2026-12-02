@@ -15,7 +15,7 @@ description: >-
 * Prefer `PluginPermissionController` (optional `PluginGrantStore`) for resolve/apply/clear. Do not hard-code persistence inside the session host.
 * `MemoryPluginGrantStore` is the controller default (ephemeral). Prefer `JsonFilePluginGrantStore` or a custom secure store for real apps.
 * Use `StoredPluginGrants.covers(manifest)` / `controller.tryResolve` to skip re-prompting when version, required APIs, and constraint fingerprints still match.
-* Default UI: `permissions.showGrantSheet(context, manifest)` (Theme-styled). Custom UI: call `applySelection` / `applyStored` after your own widgets.
+* Default UI: `permissions.showGrantSheet(context, manifest)` (widgets-only; copy from `Fluau` / `FluauStrings`, including optional `hostApiLabels` by API id). Custom UI: call `applySelection` / `applyStored` after your own widgets.
 
 Docs: [Plugin permissions](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/PLUGIN_PERMISSIONS.md).
 

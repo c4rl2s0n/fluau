@@ -1,3 +1,10 @@
+## 0.1.20
+
+- Bootstrap **always overwrites** `fluau_bridge.g.dart` (generated — do not
+  hand-edit). Re-run after upgrading so the adapter matches `LuaPluginBridge`.
+- Docs: HostAPI `summary` vs `hostApiLabels`; plugin STRINGS boundary; links
+  from Getting started / Integration / README.
+
 ## 0.1.19
 
 - Host chrome: `FluauStrings` + `Fluau` scope; widgets-only grant sheet

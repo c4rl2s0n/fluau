@@ -47,23 +47,47 @@ controller.
 ## FluauStrings / Fluau
 
 Host chrome (grant sheet title/buttons, plugin view error prefix) uses
-`FluauStrings` — not plugin ARB:
+`FluauStrings` — not plugin ARB.
+
+### HostAPI grant-row titles
+
+Plugin authors do **not** translate HostAPIs. Two host-owned sources:
+
+1. **Rust `summary`** on `#[host_module(id = "log", summary = "…")]` — English
+   (or invariant) registry metadata. Registered at `fluau::setup`, exposed to
+   Dart via `listHostApiInfo()` → `HostApiInfoDto.summary`. Required so the
+   grant sheet works with zero Dart i18n.
+2. **`FluauStrings.hostApiLabels`** — optional map keyed by the **same API id**
+   (`log`, `http`, …). Fill from the host app’s normal l10n (`AppLocalizations`,
+   hand strings, etc.) when you care about translations.
+
+Grant row title resolution:
+
+`hostApiLabels[id]` → Rust `summary` → `host.$id`
 
 ```dart
 MaterialApp(
-  builder: (context, child) => Fluau(
-    locale: Localizations.localeOf(context),
-    strings: FluauStrings.en.copyWith(
-      hostApiLabels: {'log': 'Write diagnostic logs'},
-    ),
-    child: child!,
-  ),
+  builder: (context, child) {
+    final l10n = AppLocalizations.of(context); // host-owned
+    return Fluau(
+      locale: Localizations.localeOf(context),
+      strings: FluauStrings.en.copyWith(
+        hostApiLabels: {
+          if (l10n != null) ...{
+            'log': l10n.hostApiLog,
+            'http': l10n.hostApiHttp,
+          },
+        },
+      ),
+      child: child!,
+    );
+  },
   // ...
 );
 ```
 
-Grant row titles resolve as `hostApiLabels[id]` → registry `summary` →
-`host.$id`. Plugin UI copy is separate — see
+Apps that skip translations leave `hostApiLabels` empty and show Rust
+`summary`. Plugin UI copy is separate — see
 [plugin/STRINGS.md](../plugin/STRINGS.md).
 
 ## Shipped helpers

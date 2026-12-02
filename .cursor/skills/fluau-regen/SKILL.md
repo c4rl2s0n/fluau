@@ -1,12 +1,41 @@
 ---
 name: fluau-regen
 description: >-
-  Regenerate fluau codegen outputs (widgets, capabilities, host stubs, FRB
-  adapter). Use when generated files look stale or after annotation changes.
+  Use when regenerating fluau-related artifacts after annotation or FRB changes
+  (widgets, capabilities, host stubs, bootstrap adapter).
 ---
 
 # Regenerate fluau artifacts
 
-Read and follow only [docs/codegen/WHEN_TO_RUN.md](../../../docs/codegen/WHEN_TO_RUN.md).
-Prefer `./tool/generate.sh` for a full refresh; use `dart run fluau:bootstrap`
-when stamped FRB glue drifted.
+## Guidelines
+
+* One tool: [`fluau_codegen`](https://pub.dev/packages/fluau_codegen). Add it under `dev_dependencies` first. **Do not use `build_runner` for fluau.**
+* From the app root, `dart run fluau_codegen` generates **widgets + capabilities** (paths from `fluau.yaml` or built-in defaults). Use `--widgets` / `--capabilities` only for selective rebuilds.
+* HostAPI Rust trait changes → rebuild the app crate (`cargo build` / `flutter run`) so `stub-gen` refreshes `host.d.luau`.
+* FRB-exposed API changes or fluau upgrades → `flutter_rust_bridge_codegen generate`, then `dart run fluau:bootstrap` (always **rewrites** `fluau_bridge.g.dart` — do not hand-edit).
+* Do not invent FRB-from-zero flows; do not regenerate FRB for every widget-only change.
+
+Docs: [When to regenerate](https://github.com/c4rl2s0n/fluau/blob/main/docs/codegen/WHEN_TO_RUN.md),
+[fluau.yaml](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/FLUAU_YAML.md).
+
+## Examples
+
+### Default (everything)
+
+```bash
+dart run fluau_codegen
+```
+
+### Selective
+
+```bash
+dart run fluau_codegen --widgets
+dart run fluau_codegen --capabilities
+```
+
+### Stamped bridge adapter
+
+```bash
+dart run fluau:bootstrap
+# optional: dart run fluau:bootstrap --generate-frb
+```

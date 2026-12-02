@@ -36,8 +36,16 @@ ships ARB under `strings/` and uses the Lua `strings` global — see
 [plugin/STRINGS.md](plugin/STRINGS.md).
 <!-- fluau:include-end id="try-example" -->
 
-Stamped FRB/Dart glue (`dart run fluau:bootstrap`) is only needed after bridge
-API or path changes — see [codegen/WHEN_TO_RUN.md](codegen/WHEN_TO_RUN.md).
+Stamped FRB/Dart glue: re-run `dart run fluau:bootstrap` after upgrading fluau
+or changing FRB plugin paths — it **rewrites** `fluau_bridge.g.dart` (do not
+hand-edit). See [codegen/WHEN_TO_RUN.md](codegen/WHEN_TO_RUN.md).
+
+### Localization
+
+| Surface | Owner | Doc |
+|---------|-------|-----|
+| Plugin UI copy | Plugin ARB → Lua `strings` | [plugin/STRINGS.md](plugin/STRINGS.md) |
+| Grant sheet chrome + HostAPI row titles | Host `Fluau` / `FluauStrings` (`hostApiLabels` by API id; Rust `summary` fallback) | [host/PLUGIN_PERMISSIONS.md](host/PLUGIN_PERMISSIONS.md#fluaustrings--fluau) |
 
 ## First plugin
 
@@ -88,5 +96,6 @@ Details: [host/INTEGRATION.md](host/INTEGRATION.md). Full config guide:
 | `fluau.yaml` / bootstrap | [host/FLUAU_YAML.md](host/FLUAU_YAML.md) |
 | Host APIs | [host/EXTEND_HOST_API.md](host/EXTEND_HOST_API.md) |
 | Plugin permissions (host) | [host/PLUGIN_PERMISSIONS.md](host/PLUGIN_PERMISSIONS.md) |
+| Plugin ARB / `strings` | [plugin/STRINGS.md](plugin/STRINGS.md) |
 | Capabilities | [capabilities/OVERVIEW.md](capabilities/OVERVIEW.md) |
 | When to regenerate | [codegen/WHEN_TO_RUN.md](codegen/WHEN_TO_RUN.md) |

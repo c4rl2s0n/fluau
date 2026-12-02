@@ -4,8 +4,8 @@
 |--------|---------|
 | UI catalog and/or `@LuaCapability` | `./tool/generate.sh` or `dart run fluau_codegen` from the app root (`ui.d.luau`) |
 | HostAPI Rust traits | `cargo build` / `flutter run` via `fluau::emit_host_stubs()` in `build.rs` (`host.d.luau`) |
-| FRB-exposed Rust API | `flutter_rust_bridge_codegen generate`, then `dart run fluau:bootstrap` if the adapter drifted |
-| Stamped FRB façade / Dart adapter / `build.rs` | `dart run fluau:bootstrap` (also after upgrading fluau packages) |
+| FRB-exposed Rust API | `flutter_rust_bridge_codegen generate`, then `dart run fluau:bootstrap` (rewrites `fluau_bridge.g.dart`) |
+| Stamped FRB façade / Dart adapter / `build.rs` | `dart run fluau:bootstrap` after upgrading fluau — adapter is always regenerated; do not hand-edit |
 
 ### Default: generate everything
 
