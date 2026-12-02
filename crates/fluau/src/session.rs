@@ -4,7 +4,7 @@
 //! interactions arrive as JSON events via `on_event`. Host intents (`db` /
 //! `http` / `app.provideResult`) are drained on the Rust host layer.
 
-use crate::diagnostic::{self, plugin_err, PluginOpGuard};
+use crate::diagnostic::{self, call_protected, plugin_err, PluginOpGuard};
 use crate::host::{self, api_registry, IntentOutcome, PermissionGate};
 use crate::json_util::{
     json_to_lua, value_to_intents_json, value_to_widget_json,
@@ -80,50 +80,56 @@ pub fn start_plugin_with_modules(
     permissions: PluginPermissions,
     grants: PluginGrants,
 ) -> Result<(), String> {
-    diagnostic::install_diagnostic_hooks();
-    let _op = PluginOpGuard::enter(plugin_id, "start");
+    let plugin_id_owned = plugin_id.to_string();
+    let script = script.to_string();
+    call_protected(plugin_id_owned.clone(), "start", move || {
+        let plugin_id = plugin_id_owned;
+        let _op = PluginOpGuard::enter(&plugin_id, "start");
 
-    let session_grants = registry::resolve_session_grants(&permissions, &grants)
-        .map_err(|e| plugin_err(plugin_id, "start", e))?;
+        let session_grants = registry::resolve_session_grants(&permissions, &grants)
+            .map_err(|e| plugin_err(&plugin_id, "start", e))?;
 
-    PermissionGate::clear(plugin_id);
-    PermissionGate::bind(plugin_id, session_grants.clone())
-        .map_err(|e| plugin_err(plugin_id, "start", e))?;
+        PermissionGate::clear(&plugin_id);
+        PermissionGate::bind(&plugin_id, session_grants.clone())
+            .map_err(|e| plugin_err(&plugin_id, "start", e))?;
 
-    if let Ok(slot) = SESSION_PREPARE.lock() {
-        for prepare in slot.iter() {
-            prepare(plugin_id, &session_grants)
-                .map_err(|e| plugin_err(plugin_id, "session_prepare", e))?;
+        if let Ok(slot) = SESSION_PREPARE.lock() {
+            for prepare in slot.iter() {
+                prepare(&plugin_id, &session_grants)
+                    .map_err(|e| plugin_err(&plugin_id, "session_prepare", e))?;
+            }
         }
-    }
 
-    let granted_apis: Vec<String> = session_grants.host.keys().cloned().collect();
+        let granted_apis: Vec<String> = session_grants.host.keys().cloned().collect();
 
-    let lua = Lua::new();
-    ui::install_ui(&lua).map_err(|e| plugin_err(plugin_id, "install_ui", e))?;
-    inject_require(&lua, plugin_id, modules)
-        .map_err(|e| plugin_err(plugin_id, "inject_require", e))?;
-    let host = host::Host::new(plugin_id);
-    api_registry::inject_granted(&lua, host, &granted_apis)
-        .map_err(|e| plugin_err(plugin_id, "inject_host_apis", e))?;
+        let lua = Lua::new();
+        ui::install_ui(&lua).map_err(|e| plugin_err(&plugin_id, "install_ui", e))?;
+        inject_require(&lua, &plugin_id, modules)
+            .map_err(|e| plugin_err(&plugin_id, "inject_require", e))?;
+        let host = host::Host::new(&plugin_id);
+        api_registry::inject_granted(&lua, host, &granted_apis)
+            .map_err(|e| plugin_err(&plugin_id, "inject_host_apis", e))?;
 
-    // Luau sandbox: libs/globals read-only; local env for script writes.
-    lua.sandbox(true)
-        .map_err(|e| plugin_err(plugin_id, "sandbox", e))?;
+        // Luau sandbox: libs/globals read-only; local env for script writes.
+        lua.sandbox(true)
+            .map_err(|e| plugin_err(&plugin_id, "sandbox", e))?;
 
-    lua.load(script)
-        .set_name(&format!("@{plugin_id}"))
-        .exec()
-        .map_err(|e| plugin_err(plugin_id, "load_script", e))?;
+        lua.load(&script)
+            .set_name(&format!("@{plugin_id}"))
+            .exec()
+            .map_err(|e| plugin_err(&plugin_id, "load_script", e))?;
 
-    if let Ok(init) = lua.globals().get::<Function>("init") {
-        init.call::<()>(())
-            .map_err(|e| plugin_err(plugin_id, "init", e))?;
-    }
+        if let Ok(init) = lua.globals().get::<Function>("init") {
+            init.call::<()>(())
+                .map_err(|e| plugin_err(&plugin_id, "init", e))?;
+        }
 
-    let mut sessions = SESSIONS.lock().map_err(|e| plugin_err(plugin_id, "sessions", e))?;
-    sessions.insert(plugin_id.to_string(), lua);
-    Ok(())
+        let mut sessions = SESSIONS
+            .lock()
+            .map_err(|e| plugin_err(&plugin_id, "sessions", e))?;
+        sessions.insert(plugin_id.clone(), lua);
+        Ok(())
+    })
 }
 
 /// Create a session with no package modules (script only).
@@ -227,9 +233,11 @@ pub fn is_running(plugin_id: &str) -> Result<bool, String> {
 
 /// Call `render()` and return widget JSON.
 pub fn render_plugin(plugin_id: &str) -> Result<String, String> {
-    diagnostic::install_diagnostic_hooks();
-    let _op = PluginOpGuard::enter(plugin_id, "render");
-    with_session(plugin_id, |lua| call_render(plugin_id, lua))
+    let plugin_id = plugin_id.to_string();
+    call_protected(plugin_id.clone(), "render", move || {
+        let _op = PluginOpGuard::enter(&plugin_id, "render");
+        with_session(&plugin_id, |lua| call_render(&plugin_id, lua))
+    })
 }
 
 /// Deliver a UI event JSON object to `on_event` (or a reserved `action`), drain
@@ -239,32 +247,36 @@ pub fn plugin_on_event(
     event_json: &str,
     fields_json: Option<&str>,
 ) -> Result<PluginResponse, String> {
-    diagnostic::install_diagnostic_hooks();
-    let _op = PluginOpGuard::enter(plugin_id, "on_event");
-    if let Some(fields) = fields_json {
-        let trimmed = fields.trim();
-        if !trimmed.is_empty() && trimmed != "null" {
-            with_session(plugin_id, |lua| call_flush_state(plugin_id, lua, trimmed))?;
+    let plugin_id = plugin_id.to_string();
+    let event_json = event_json.to_string();
+    let fields_json = fields_json.map(|s| s.to_string());
+    call_protected(plugin_id.clone(), "on_event", move || {
+        let _op = PluginOpGuard::enter(&plugin_id, "on_event");
+        if let Some(fields) = fields_json.as_deref() {
+            let trimmed = fields.trim();
+            if !trimmed.is_empty() && trimmed != "null" {
+                with_session(&plugin_id, |lua| call_flush_state(&plugin_id, lua, trimmed))?;
+            }
         }
-    }
 
-    let event: JsonValue = serde_json::from_str(event_json).map_err(|e| {
-        plugin_err(
-            plugin_id,
-            "on_event",
-            format!("invalid event JSON: {e}"),
-        )
-    })?;
+        let event: JsonValue = serde_json::from_str(&event_json).map_err(|e| {
+            plugin_err(
+                &plugin_id,
+                "on_event",
+                format!("invalid event JSON: {e}"),
+            )
+        })?;
 
-    let intents = with_session(plugin_id, |lua| {
-        if let Some(action_intents) = crate::actions::try_invoke_action(lua, &event)
-            .map_err(|e| plugin_err(plugin_id, "action", e))?
-        {
-            return Ok(action_intents);
-        }
-        call_handler(plugin_id, lua, "on_event", event_json)
-    })?;
-    drain_host_and_render(plugin_id, &intents)
+        let intents = with_session(&plugin_id, |lua| {
+            if let Some(action_intents) = crate::actions::try_invoke_action(lua, &event)
+                .map_err(|e| plugin_err(&plugin_id, "action", e))?
+            {
+                return Ok(action_intents);
+            }
+            call_handler(&plugin_id, lua, "on_event", &event_json)
+        })?;
+        drain_host_and_render(&plugin_id, &intents)
+    })
 }
 
 /// Capability / headless call: `dispatch(method, args)` in Lua.
@@ -273,50 +285,55 @@ pub fn call_plugin(
     method: &str,
     args_json: &str,
 ) -> Result<String, String> {
-    diagnostic::install_diagnostic_hooks();
-    let _op = PluginOpGuard::enter(plugin_id, &format!("dispatch({method})"));
-    if !is_running(plugin_id)? {
-        start_registered_plugin(plugin_id)?;
-    }
+    let plugin_id = plugin_id.to_string();
+    let method = method.to_string();
+    let args_json = args_json.to_string();
+    let op = format!("dispatch({method})");
+    call_protected(plugin_id.clone(), op.clone(), move || {
+        let _op = PluginOpGuard::enter(&plugin_id, &op);
+        if !is_running(&plugin_id)? {
+            start_registered_plugin(&plugin_id)?;
+        }
 
-    with_session(plugin_id, |lua| {
-        let dispatch: Function = lua.globals().get("dispatch").map_err(|_| {
-            plugin_err(
-                plugin_id,
-                "dispatch",
-                "plugin must define dispatch(method, args) for capability calls",
-            )
-        })?;
+        with_session(&plugin_id, |lua| {
+            let dispatch: Function = lua.globals().get("dispatch").map_err(|_| {
+                plugin_err(
+                    &plugin_id,
+                    "dispatch",
+                    "plugin must define dispatch(method, args) for capability calls",
+                )
+            })?;
 
-        let args: JsonValue = serde_json::from_str(if args_json.trim().is_empty() {
-            "{}"
-        } else {
-            args_json
-        })
-        .map_err(|e| plugin_err(plugin_id, "dispatch", format!("invalid args JSON: {e}")))?;
-        let lua_args = json_to_lua(lua, &args)
-            .map_err(|e| plugin_err(plugin_id, "dispatch", e))?;
+            let args: JsonValue = serde_json::from_str(if args_json.trim().is_empty() {
+                "{}"
+            } else {
+                args_json.as_str()
+            })
+            .map_err(|e| plugin_err(&plugin_id, "dispatch", format!("invalid args JSON: {e}")))?;
+            let lua_args = json_to_lua(lua, &args)
+                .map_err(|e| plugin_err(&plugin_id, "dispatch", e))?;
 
-        let result: Value = dispatch
-            .call((method.to_string(), lua_args))
-            .map_err(|e| plugin_err(plugin_id, &format!("dispatch({method})"), e))?;
+            let result: Value = dispatch
+                .call((method.clone(), lua_args))
+                .map_err(|e| plugin_err(&plugin_id, &op, e))?;
 
-        match result {
-            Value::Nil => Ok("null".to_string()),
-            Value::String(s) => {
-                let text = s.to_string_lossy().to_owned();
-                if text.trim_start().starts_with('{') || text.trim_start().starts_with('[') {
-                    Ok(text)
-                } else {
-                    Ok(serde_json::to_string(&text).unwrap_or(text))
+            match result {
+                Value::Nil => Ok("null".to_string()),
+                Value::String(s) => {
+                    let text = s.to_string_lossy().to_owned();
+                    if text.trim_start().starts_with('{') || text.trim_start().starts_with('[') {
+                        Ok(text)
+                    } else {
+                        Ok(serde_json::to_string(&text).unwrap_or(text))
+                    }
+                }
+                other => {
+                    let json = crate::json_util::lua_to_json(other)
+                        .map_err(|e| plugin_err(&plugin_id, "dispatch", e))?;
+                    Ok(json.to_string())
                 }
             }
-            other => {
-                let json = crate::json_util::lua_to_json(other)
-                    .map_err(|e| plugin_err(plugin_id, "dispatch", e))?;
-                Ok(json.to_string())
-            }
-        }
+        })
     })
 }
 

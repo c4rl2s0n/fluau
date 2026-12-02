@@ -3,8 +3,12 @@ import 'package:flutter/material.dart';
 import 'bridge.dart';
 import 'dto.dart';
 import 'grant_store.dart';
+import 'permission_controller.dart';
 
 /// Shows a grant review sheet. Returns stored grants if the user allows, else null.
+///
+/// Styling comes from [ThemeData]. Persistence is the caller's job (typically
+/// [PluginPermissionController.applyStored] / [PluginPermissionController.resolve]).
 Future<StoredPluginGrants?> showPluginGrantSheet({
   required BuildContext context,
   required PluginManifestDto manifest,
@@ -14,21 +18,26 @@ Future<StoredPluginGrants?> showPluginGrantSheet({
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (ctx) => _GrantSheetBody(manifest: manifest, previous: previous),
+    builder: (ctx) => PluginGrantSheet(manifest: manifest, previous: previous),
   );
 }
 
-class _GrantSheetBody extends StatefulWidget {
-  const _GrantSheetBody({required this.manifest, this.previous});
+/// Default Material grant UI. Theme-styled; does not write the store.
+class PluginGrantSheet extends StatefulWidget {
+  const PluginGrantSheet({
+    super.key,
+    required this.manifest,
+    this.previous,
+  });
 
   final PluginManifestDto manifest;
   final StoredPluginGrants? previous;
 
   @override
-  State<_GrantSheetBody> createState() => _GrantSheetBodyState();
+  State<PluginGrantSheet> createState() => _PluginGrantSheetState();
 }
 
-class _GrantSheetBodyState extends State<_GrantSheetBody> {
+class _PluginGrantSheetState extends State<PluginGrantSheet> {
   late final Map<String, HostApiInfoDto> _info;
   late final Set<String> _selected;
 
@@ -164,5 +173,24 @@ class _GrantSheetBodyState extends State<_GrantSheetBody> {
       return d.map((e) => e.toString()).toList();
     }
     return const [];
+  }
+}
+
+/// Convenience: [PluginPermissionController.resolve] with [showPluginGrantSheet].
+extension PluginPermissionControllerGrantSheet on PluginPermissionController {
+  Future<PluginGrantsDto?> showGrantSheet(
+    BuildContext context,
+    PluginManifestDto manifest, {
+    bool forcePrompt = false,
+  }) {
+    return resolve(
+      manifest,
+      forcePrompt: forcePrompt,
+      prompt: (m, previous) => showPluginGrantSheet(
+        context: context,
+        manifest: m,
+        previous: previous,
+      ),
+    );
   }
 }

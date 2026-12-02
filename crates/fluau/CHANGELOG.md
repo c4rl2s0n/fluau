@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7
+
+- Richer session errors: `plugin_err` logs `Display` (mlua traceback when
+  present) and `Debug` when it differs; public session ops run under a
+  best-effort C++ try/catch so escaped `std::exception` can become `Err`
+  instead of `std::terminate`.
+
 ## 0.1.5
 
 - Add `fluau::emit_host_stubs()` under `stub-gen`: scan crate `src/` (optional

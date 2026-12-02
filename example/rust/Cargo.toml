@@ -8,7 +8,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
-fluau = { path = "../../crates/fluau", version = "0.1.5" }
+fluau = { path = "../../crates/fluau", version = "0.1.7" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 lazy_static = "1.4"
@@ -25,7 +25,7 @@ num-bigint = "0.4"
 num-traits = "0.2"
 
 [build-dependencies]
-fluau = { path = "../../crates/fluau", version = "0.1.5", default-features = false, features = ["stub-gen"] }
+fluau = { path = "../../crates/fluau", version = "0.1.7", default-features = false, features = ["stub-gen"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

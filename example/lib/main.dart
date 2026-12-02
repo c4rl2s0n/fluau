@@ -6,7 +6,7 @@ import 'package:luatest/fluau/fluau_bridge.g.dart';
 import 'package:luatest/fluau/widget_serializers.g.dart';
 import 'package:luatest/src/rust/frb_generated.dart';
 
-late PluginGrantStore grantStore;
+late PluginPermissionController permissions;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,7 +15,9 @@ Future<void> main() async {
 
   final grantsPath =
       '${Directory.systemTemp.path}${Platform.pathSeparator}luatest_plugin_grants.json';
-  grantStore = JsonFilePluginGrantStore(grantsPath);
+  permissions = PluginPermissionController(
+    store: JsonFilePluginGrantStore(grantsPath),
+  );
 
   await PluginRegistryLoader.registerPackages(const [
     'assets/plugins/counter',
@@ -84,33 +86,17 @@ class _PluginDemoPageState extends State<PluginDemoPage> {
     }
     setState(() => _resolvingGrants = true);
 
-    final previous = await grantStore.read(manifest.id);
-    if (!forcePrompt && previous != null && previous.covers(manifest)) {
-      setState(() {
-        _activeGrants = previous.toDto();
-        _resolvingGrants = false;
-      });
-      return;
-    }
-
     if (!mounted) return;
-    final decided = await showPluginGrantSheet(
-      context: context,
-      manifest: manifest,
-      previous: previous,
+    final decided = await permissions.showGrantSheet(
+      context,
+      manifest,
+      forcePrompt: forcePrompt,
     );
-    if (decided == null) {
-      setState(() {
-        _activeGrants = null;
-        _resolvingGrants = false;
-      });
-      return;
-    }
-    await grantStore.write(decided);
+    if (!mounted) return;
     setState(() {
-      _activeGrants = decided.toDto();
+      _activeGrants = decided;
       _resolvingGrants = false;
-      _session++;
+      if (decided != null) _session++;
     });
   }
 

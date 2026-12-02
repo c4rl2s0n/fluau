@@ -44,7 +44,7 @@ and
 ## What this package provides
 
 - `LuaPluginBridge` + `dart run fluau:bootstrap`
-- Package YAML loader, permission sheet helpers, `PluginGrantStore`
+- Package YAML loader, `PluginPermissionController`, grant sheet, `PluginGrantStore`
 - Annotations (`@LuaWidget`, `@LuaCapability`, …) and session host widgets
 - `@LuaWidget` annotations — host owns the Flutter Widget catalog
 

@@ -13,6 +13,7 @@ function render()
         text = "Increment (+1)",
         onPressed = function()
           count = count + 1
+          host.log.debug("debug")
         end,
       },
       ui.Button {

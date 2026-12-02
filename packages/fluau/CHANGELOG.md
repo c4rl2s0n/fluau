@@ -1,3 +1,9 @@
+## 0.1.18
+
+- Add `PluginPermissionController` (optional `PluginGrantStore`) for resolve /
+  apply / clear; `PluginGrantSheet` + `showGrantSheet` Theme-styled default UI.
+- Align with crates.io `fluau` 0.1.7 (richer session error strings).
+
 ## 0.1.17
 
 - Bootstrap stamps `build.rs` (`fluau::emit_host_stubs()`) and a stub-gen

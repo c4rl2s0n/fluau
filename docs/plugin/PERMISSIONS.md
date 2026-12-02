@@ -7,6 +7,15 @@ denied (those modules are omitted from `host` — feature-detect in Lua).
 Prefer `plugin.yaml`. Exact key shapes live in example manifests and generated
 `host.d.luau` stubs — do not treat this doc as a schema inventory.
 
+```yaml
+permissions:
+  host:
+    - log                 # required bare id
+    # - id: http
+    #   optional: true
+    #   constraints: { domains: ["example.com"] }
+```
+
 ## Intent
 
 - Bare host API ids are required with no extra constraints.
@@ -17,5 +26,6 @@ Prefer `plugin.yaml`. Exact key shapes live in example manifests and generated
 
 ## Host persistence
 
-Flutter persists decisions through `PluginGrantStore`. See
+Flutter hosts should use `PluginPermissionController` (+ optional
+`PluginGrantStore`) and pass grants into `LuaPlugin`. See
 [host/PLUGIN_PERMISSIONS.md](../host/PLUGIN_PERMISSIONS.md).

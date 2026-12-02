@@ -10,6 +10,7 @@ export 'src/field_buffer.dart';
 export 'src/grant_sheet.dart';
 export 'src/grant_store.dart';
 export 'src/fluau_view.dart';
+export 'src/permission_controller.dart';
 export 'src/plugin_host.dart';
 export 'src/plugin_registry.dart';
 export 'src/widgets/widget.dart';

@@ -115,4 +115,5 @@ await PluginRegistryLoader.registerPackages([...]);
 Adding HostApis or widgets does **not** require new bridge methods.
 
 Config reference: [FLUAU_YAML.md](FLUAU_YAML.md). Also set up a
-[UI catalog](UI_CATALOG.md) and a [permission store](PLUGIN_PERMISSIONS.md).
+[UI catalog](UI_CATALOG.md) and
+[plugin permissions](PLUGIN_PERMISSIONS.md) (`PluginPermissionController`).
