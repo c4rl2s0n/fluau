@@ -33,6 +33,10 @@ assets/plugins/my_plugin/
   plugin.yaml
   main.lua
   lib/   # optional modules
+  strings/          # optional ARB (or l10n/)
+    en.arb
+  _types/
+    strings.d.luau  # fluau_strings stubs — commit
 ```
 
 ### Compact `plugin.yaml` schema
@@ -44,6 +48,9 @@ version: 0.0.1            # required string
 main: main.lua            # required (or legacy `script`)
 capabilities:             # optional string list
   - vpn.provider
+locales:                  # optional plugin ARB
+  default: en
+  supported: [en, de]
 permissions:              # optional
   host:                   # string id or single-key map
     - log:
@@ -51,6 +58,10 @@ permissions:              # optional
 ```
 
 Optional package field: `modules:` (`name` + `path`) for multi-file plugins.
+
+Plugin UI copy: ARB + Lua `strings.title` / `strings.hello({ name = … })`.
+Generate stubs with `dart pub global activate fluau_strings` then
+`fluau_strings stubs`. See [plugin/STRINGS.md](https://github.com/c4rl2s0n/fluau/blob/main/docs/plugin/STRINGS.md).
 
 ### Minimal `plugin.yaml` + `main.lua`
 

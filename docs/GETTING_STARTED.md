@@ -31,7 +31,9 @@ flutter run
 
 Run the **Counter** plugin, review the permission sheet, and interact with the
 plugin UI. Permission decisions in the example persist via
-`JsonFilePluginGrantStore` under the system temp directory.
+`JsonFilePluginGrantStore` under the system temp directory. The counter plugin
+ships ARB under `strings/` and uses the Lua `strings` global — see
+[plugin/STRINGS.md](plugin/STRINGS.md).
 <!-- fluau:include-end id="try-example" -->
 
 Stamped FRB/Dart glue (`dart run fluau:bootstrap`) is only needed after bridge

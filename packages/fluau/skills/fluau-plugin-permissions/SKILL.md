@@ -2,7 +2,7 @@
 name: fluau-plugin-permissions
 description: >-
   Use when implementing PluginPermissionController / PluginGrantStore, showing
-  the grant sheet, or explaining request vs user permission decisions for fluau
+  the widgets-only grant sheet, FluauStrings, or request vs user permission decisions for fluau
   plugins.
 ---
 

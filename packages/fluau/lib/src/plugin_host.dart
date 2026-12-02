@@ -17,6 +17,7 @@ class PluginHostController extends ChangeNotifier {
     required this.pluginId,
     this.onProvideResult,
     this.grants,
+    this.locale,
   });
 
   final String pluginId;
@@ -24,6 +25,9 @@ class PluginHostController extends ChangeNotifier {
 
   /// When set, starts with these grants; otherwise grants all requested APIs.
   final PluginGrantsDto? grants;
+
+  /// Preferred ARB locale (`en`, `de`, …). Bound at session start only.
+  final String? locale;
   final FieldBuffer fieldBuffer = FieldBuffer();
 
   String? widgetJson;
@@ -48,9 +52,13 @@ class PluginHostController extends ChangeNotifier {
       } catch (_) {}
       final g = grants;
       if (g != null) {
-        _bridge.startRegisteredPluginWithGrants(pluginId, g);
+        _bridge.startRegisteredPluginWithGrants(
+          pluginId,
+          g,
+          locale: locale,
+        );
       } else {
-        _bridge.startRegisteredPlugin(pluginId);
+        _bridge.startRegisteredPlugin(pluginId, locale: locale);
       }
       _started = true;
       final boot = await _bridge.pluginOnEvent(

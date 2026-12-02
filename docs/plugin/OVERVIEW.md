@@ -46,9 +46,12 @@ end
 ```
 
 Manifest shape: required `id` / `name` / `version` / `main` (or legacy `script`);
-optional `capabilities`, `permissions.host`, and `modules`. Widget names must
-exist in the host UI catalog. For runnable starters see
+optional `capabilities`, `permissions.host`, `locales`, and `modules`. Widget
+names must exist in the host UI catalog. For runnable starters see
 `example/assets/plugins/counter/` and `example/assets/plugins/echo_form/`.
+
+Optional UI copy: ARB under `strings/` (or `l10n/`) injects a Lua `strings`
+global — see [STRINGS.md](STRINGS.md).
 
 ## UI and events
 

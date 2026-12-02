@@ -39,21 +39,38 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
       frb.pluginHasCapability(pluginId: pluginId, capability: capability);
 
   @override
-  void startRegisteredPlugin(String pluginId) =>
+  void registerPluginStrings(String pluginId, String bundleJson) {
+    frb.registerPluginStrings(pluginId: pluginId, bundleJson: bundleJson);
+  }
+
+  @override
+  void startRegisteredPlugin(String pluginId, {String? locale}) {
+    if (locale != null) {
+      frb.startRegisteredPluginLocale(pluginId: pluginId, locale: locale);
+    } else {
       frb.startRegisteredPlugin(pluginId: pluginId);
+    }
+  }
 
   @override
   void startRegisteredPluginWithGrants(
     String pluginId,
-    PluginGrantsDto grants,
-  ) {
-    frb.startRegisteredPluginWithGrants(
-      pluginId: pluginId,
-      grants: frb.PluginGrants(
-        hostApis: grants.hostApis,
-        libraries: grants.libraries,
-      ),
+    PluginGrantsDto grants, {
+    String? locale,
+  }) {
+    final g = frb.PluginGrants(
+      hostApis: grants.hostApis,
+      libraries: grants.libraries,
     );
+    if (locale != null) {
+      frb.startRegisteredPluginWithGrantsLocale(
+        pluginId: pluginId,
+        grants: g,
+        locale: locale,
+      );
+    } else {
+      frb.startRegisteredPluginWithGrants(pluginId: pluginId, grants: g);
+    }
   }
 
   @override

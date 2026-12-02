@@ -80,6 +80,27 @@ pub fn start_plugin_with_modules(
     permissions: PluginPermissions,
     grants: PluginGrants,
 ) -> Result<(), String> {
+    start_plugin_with_modules_locale(
+        plugin_id,
+        script,
+        modules,
+        permissions,
+        grants,
+        None,
+        None,
+    )
+}
+
+/// Like [`start_plugin_with_modules`], with optional ARB locale + strings bundle.
+pub fn start_plugin_with_modules_locale(
+    plugin_id: &str,
+    script: &str,
+    modules: HashMap<String, String>,
+    permissions: PluginPermissions,
+    grants: PluginGrants,
+    locale: Option<String>,
+    strings: Option<crate::strings::PluginStringBundle>,
+) -> Result<(), String> {
     let plugin_id_owned = plugin_id.to_string();
     let script = script.to_string();
     call_protected(plugin_id_owned.clone(), "start", move || {
@@ -109,6 +130,8 @@ pub fn start_plugin_with_modules(
         let host = host::Host::new(&plugin_id);
         api_registry::inject_granted(&lua, host, &granted_apis)
             .map_err(|e| plugin_err(&plugin_id, "inject_host_apis", e))?;
+        crate::strings::inject_strings(&lua, strings.as_ref(), locale.as_deref())
+            .map_err(|e| plugin_err(&plugin_id, "inject_strings", e))?;
 
         // Luau sandbox: libs/globals read-only; local env for script writes.
         lua.sandbox(true)
@@ -187,27 +210,48 @@ pub fn start_registered_plugin_with_grants(
     plugin_id: &str,
     grants: PluginGrants,
 ) -> Result<(), String> {
+    start_registered_plugin_with_grants_locale(plugin_id, grants, None)
+}
+
+/// Start a registered plugin with grants and an optional ARB locale.
+pub fn start_registered_plugin_with_grants_locale(
+    plugin_id: &str,
+    grants: PluginGrants,
+    locale: Option<String>,
+) -> Result<(), String> {
     let script = registry::get_script(plugin_id)
         .map_err(|e| plugin_err(plugin_id, "start_registered", e))?;
     let modules = registry::get_modules(plugin_id)
         .map_err(|e| plugin_err(plugin_id, "start_registered", e))?;
     let manifest = registry::get_plugin(plugin_id)
         .map_err(|e| plugin_err(plugin_id, "start_registered", e))?;
-    start_plugin_with_modules(
+    let strings = registry::get_strings(plugin_id)
+        .map_err(|e| plugin_err(plugin_id, "start_registered", e))?;
+    start_plugin_with_modules_locale(
         plugin_id,
         &script,
         modules,
         manifest.permissions,
         grants,
+        locale,
+        strings,
     )
 }
 
 /// Start a session granting every permission the manifest requests.
 pub fn start_registered_plugin(plugin_id: &str) -> Result<(), String> {
+    start_registered_plugin_locale(plugin_id, None)
+}
+
+/// Start a registered plugin granting all requested APIs, with optional locale.
+pub fn start_registered_plugin_locale(
+    plugin_id: &str,
+    locale: Option<String>,
+) -> Result<(), String> {
     let manifest = registry::get_plugin(plugin_id)
         .map_err(|e| plugin_err(plugin_id, "start_registered", e))?;
     let grants = PluginGrants::all_requested(&manifest.permissions);
-    start_registered_plugin_with_grants(plugin_id, grants)
+    start_registered_plugin_with_grants_locale(plugin_id, grants, locale)
 }
 
 /// Drop a plugin session.

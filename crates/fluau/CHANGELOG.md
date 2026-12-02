@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8
+
+- Plugin ARB `strings` global: register string bundles, inject before sandbox,
+  optional locale on `start_registered_plugin*_locale`. ICU MessageFormat
+  subset (named args, plural, select) for parameterized messages.
+
 ## 0.1.7
 
 - Richer session errors: `plugin_err` logs `Display` (mlua traceback when

@@ -22,6 +22,8 @@ pub mod session;
 #[cfg(feature = "runtime")]
 pub mod setup;
 #[cfg(feature = "runtime")]
+pub mod strings;
+#[cfg(feature = "runtime")]
 pub mod ui;
 
 #[cfg(feature = "stub-gen")]
@@ -35,9 +37,12 @@ pub use host::{
 #[cfg(feature = "runtime")]
 pub use registry::{
     HostApiPermission, PluginGrants, PluginManifest, PluginModule, PluginPermissions,
-    get_modules, get_plugin, get_script, list_plugins, normalize_host_permissions,
-    plugin_has_capability, register_plugin, resolve_session_grants, validate_host_api_ids,
+    get_modules, get_plugin, get_script, get_strings, list_plugins, normalize_host_permissions,
+    plugin_has_capability, register_plugin, register_plugin_strings,
+    register_plugin_with_strings, resolve_session_grants, validate_host_api_ids,
 };
+#[cfg(feature = "runtime")]
+pub use strings::PluginStringBundle;
 #[cfg(feature = "runtime")]
 pub use actions::{
     ACTION_EVENT_TYPE, begin_frame as action_begin_frame, callback_to_json,
@@ -49,8 +54,9 @@ pub use actions::{
 pub use session::{
     call_plugin, clear_session_hooks, plugin_on_event, push_session_cleanup,
     push_session_prepare, render_plugin, set_session_cleanup, set_session_prepare, start_plugin,
-    start_plugin_with_modules, start_registered_plugin, start_registered_plugin_with_grants,
-    stop_plugin, PluginResponse,
+    start_plugin_with_modules, start_plugin_with_modules_locale, start_registered_plugin,
+    start_registered_plugin_locale, start_registered_plugin_with_grants,
+    start_registered_plugin_with_grants_locale, stop_plugin, PluginResponse,
 };
 #[cfg(feature = "runtime")]
 pub use setup::{SetupOptions, setup};

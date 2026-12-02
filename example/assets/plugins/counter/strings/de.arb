@@ -1,0 +1,15 @@
+{
+  "@@locale": "de",
+  "title": "Zähler",
+  "countLabel": "Stand: {count}",
+  "@countLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "increment": "Erhöhen (+1)",
+  "decrement": "Verringern (-1)",
+  "reset": "Zurücksetzen"
+}

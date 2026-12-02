@@ -20,6 +20,15 @@ void registerPlugin({
   modules: modules,
 );
 
+/// Attach an ARB strings bundle JSON to a registered plugin.
+void registerPluginStrings({
+  required String pluginId,
+  required String bundleJson,
+}) => RustLib.instance.api.crateApiPluginRegisterPluginStrings(
+  pluginId: pluginId,
+  bundleJson: bundleJson,
+);
+
 List<PluginManifest> listPlugins() =>
     RustLib.instance.api.crateApiPluginListPlugins();
 
@@ -38,6 +47,13 @@ bool pluginHasCapability({
 void startRegisteredPlugin({required String pluginId}) => RustLib.instance.api
     .crateApiPluginStartRegisteredPlugin(pluginId: pluginId);
 
+/// Start granting all requested APIs, with an optional ARB locale.
+void startRegisteredPluginLocale({required String pluginId, String? locale}) =>
+    RustLib.instance.api.crateApiPluginStartRegisteredPluginLocale(
+      pluginId: pluginId,
+      locale: locale,
+    );
+
 /// Start with an explicit grant snapshot (from Dart [`PluginGrantStore`]).
 void startRegisteredPluginWithGrants({
   required String pluginId,
@@ -47,7 +63,18 @@ void startRegisteredPluginWithGrants({
   grants: grants,
 );
 
-/// Ad-hoc script session with demo http/db grants (legacy helper).
+/// Start with grants + optional ARB locale for the Lua `strings` global.
+void startRegisteredPluginWithGrantsLocale({
+  required String pluginId,
+  required PluginGrants grants,
+  String? locale,
+}) => RustLib.instance.api.crateApiPluginStartRegisteredPluginWithGrantsLocale(
+  pluginId: pluginId,
+  grants: grants,
+  locale: locale,
+);
+
+/// Ad-hoc script session with empty grants (legacy helper).
 void startPlugin({required String pluginId, required String script}) => RustLib
     .instance
     .api
@@ -89,10 +116,7 @@ class HostApiInfo {
   final String id;
   final String summary;
 
-  const HostApiInfo({
-    required this.id,
-    required this.summary,
-  });
+  const HostApiInfo({required this.id, required this.summary});
 
   @override
   int get hashCode => id.hashCode ^ summary.hashCode;

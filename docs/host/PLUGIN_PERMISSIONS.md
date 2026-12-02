@@ -15,7 +15,7 @@ final permissions = PluginPermissionController(
   store: JsonFilePluginGrantStore('/path/to/grants.json'),
 );
 
-// Default Theme-styled sheet:
+// Default widgets-only sheet (no Material/Cupertino localizations):
 final grants = await permissions.showGrantSheet(context, manifest);
 
 // Or custom UI:
@@ -36,11 +36,35 @@ LuaPlugin(
 
 `showPluginGrantSheet` / `PluginGrantSheet` only collect a decision — they do
 **not** write the store. `showGrantSheet` on the controller wires the default
-sheet through `resolve`.
+sheet through `resolve`. The sheet is **widgets-only** (Navigator route) and
+reads copy from [`FluauStrings`](#fluaustrings--fluau) via an ancestor
+[`Fluau`](#fluaustrings--fluau) when present.
 
 `LuaPlugin` with `grants: null` still means “grant all **requested** APIs”
 (demo shortcut). Production hosts should pass explicit grants from the
 controller.
+
+## FluauStrings / Fluau
+
+Host chrome (grant sheet title/buttons, plugin view error prefix) uses
+`FluauStrings` — not plugin ARB:
+
+```dart
+MaterialApp(
+  builder: (context, child) => Fluau(
+    locale: Localizations.localeOf(context),
+    strings: FluauStrings.en.copyWith(
+      hostApiLabels: {'log': 'Write diagnostic logs'},
+    ),
+    child: child!,
+  ),
+  // ...
+);
+```
+
+Grant row titles resolve as `hostApiLabels[id]` → registry `summary` →
+`host.$id`. Plugin UI copy is separate — see
+[plugin/STRINGS.md](../plugin/STRINGS.md).
 
 ## Shipped helpers
 

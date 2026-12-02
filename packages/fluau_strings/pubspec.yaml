@@ -1,0 +1,28 @@
+name: fluau_strings
+description: >-
+  CLI for fluau plugin ARB → Luau `strings.d.luau` stubs. Pure Dart — safe for
+  `dart pub global activate` without the Flutter SDK.
+version: 0.1.0
+homepage: https://github.com/c4rl2s0n/fluau
+repository: https://github.com/c4rl2s0n/fluau
+issue_tracker: https://github.com/c4rl2s0n/fluau/issues
+topics:
+  - flutter
+  - lua
+  - luau
+  - i18n
+  - l10n
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  args: ^2.5.0
+  path: ^1.9.0
+  yaml: ^3.1.0
+
+dev_dependencies:
+  test: ^1.25.0
+
+executables:
+  fluau_strings: fluau_strings

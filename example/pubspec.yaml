@@ -74,6 +74,7 @@ flutter:
   assets:
     # Directory entries are not recursive — list each folder that holds files.
     - assets/plugins/counter/
+    - assets/plugins/counter/strings/
     - assets/plugins/echo_form/
     # Explicit yaml manifests (also covered by directory entries above).
     - assets/plugins/counter/plugin.yaml

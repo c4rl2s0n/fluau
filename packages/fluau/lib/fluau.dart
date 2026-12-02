@@ -2,11 +2,13 @@
 library;
 
 export 'src/annotations.dart';
+export 'src/arb_catalog.dart';
 export 'src/bridge.dart';
 export 'src/capability_decode.dart';
 export 'src/dto.dart';
 export 'src/event_scope.dart';
 export 'src/field_buffer.dart';
+export 'src/fluau_strings.dart';
 export 'src/grant_sheet.dart';
 export 'src/grant_store.dart';
 export 'src/fluau_view.dart';

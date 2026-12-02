@@ -177,6 +177,16 @@ pub fn register_plugin(
     )
 }
 
+/// Attach an ARB strings bundle JSON to a registered plugin.
+#[flutter_rust_bridge::frb(sync)]
+pub fn register_plugin_strings(
+    plugin_id: String,
+    bundle_json: String,
+) -> Result<(), String> {
+    ensure();
+    core::register_plugin_strings(&plugin_id, &bundle_json)
+}
+
 #[flutter_rust_bridge::frb(sync)]
 pub fn list_plugins() -> Result<Vec<PluginManifest>, String> {
     ensure();
@@ -205,6 +215,16 @@ pub fn start_registered_plugin(plugin_id: String) -> Result<(), String> {
     core::start_registered_plugin(&plugin_id)
 }
 
+/// Start granting all requested APIs, with an optional ARB locale.
+#[flutter_rust_bridge::frb(sync)]
+pub fn start_registered_plugin_locale(
+    plugin_id: String,
+    locale: Option<String>,
+) -> Result<(), String> {
+    ensure();
+    core::start_registered_plugin_locale(&plugin_id, locale)
+}
+
 /// Start with an explicit grant snapshot (from Dart [`PluginGrantStore`]).
 #[flutter_rust_bridge::frb(sync)]
 pub fn start_registered_plugin_with_grants(
@@ -213,6 +233,17 @@ pub fn start_registered_plugin_with_grants(
 ) -> Result<(), String> {
     ensure();
     core::start_registered_plugin_with_grants(&plugin_id, grants.into())
+}
+
+/// Start with grants + optional ARB locale for the Lua `strings` global.
+#[flutter_rust_bridge::frb(sync)]
+pub fn start_registered_plugin_with_grants_locale(
+    plugin_id: String,
+    grants: PluginGrants,
+    locale: Option<String>,
+) -> Result<(), String> {
+    ensure();
+    core::start_registered_plugin_with_grants_locale(&plugin_id, grants.into(), locale)
 }
 
 /// Ad-hoc script session with empty grants (legacy helper).

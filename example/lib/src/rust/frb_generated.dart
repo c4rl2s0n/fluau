@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1228293657;
+  int get rustContentHash => 589543070;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -116,6 +116,11 @@ abstract class RustLibApi extends BaseApi {
     required List<PluginModule> modules,
   });
 
+  void crateApiPluginRegisterPluginStrings({
+    required String pluginId,
+    required String bundleJson,
+  });
+
   String crateApiPluginRenderPlugin({required String pluginId});
 
   void crateApiPluginStartPlugin({
@@ -125,9 +130,20 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiPluginStartRegisteredPlugin({required String pluginId});
 
+  void crateApiPluginStartRegisteredPluginLocale({
+    required String pluginId,
+    String? locale,
+  });
+
   void crateApiPluginStartRegisteredPluginWithGrants({
     required String pluginId,
     required PluginGrants grants,
+  });
+
+  void crateApiPluginStartRegisteredPluginWithGrantsLocale({
+    required String pluginId,
+    required PluginGrants grants,
+    String? locale,
   });
 
   void crateApiPluginStopPlugin({required String pluginId});
@@ -451,13 +467,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  void crateApiPluginRegisterPluginStrings({
+    required String pluginId,
+    required String bundleJson,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pluginId, serializer);
+          sse_encode_String(bundleJson, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPluginRegisterPluginStringsConstMeta,
+        argValues: [pluginId, bundleJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPluginRegisterPluginStringsConstMeta =>
+      const TaskConstMeta(
+        debugName: "register_plugin_strings",
+        argNames: ["pluginId", "bundleJson"],
+      );
+
+  @override
   String crateApiPluginRenderPlugin({required String pluginId}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(pluginId, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -484,7 +530,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(pluginId, serializer);
           sse_encode_String(script, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -509,7 +555,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(pluginId, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -529,6 +575,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  void crateApiPluginStartRegisteredPluginLocale({
+    required String pluginId,
+    String? locale,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pluginId, serializer);
+          sse_encode_opt_String(locale, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiPluginStartRegisteredPluginLocaleConstMeta,
+        argValues: [pluginId, locale],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPluginStartRegisteredPluginLocaleConstMeta =>
+      const TaskConstMeta(
+        debugName: "start_registered_plugin_locale",
+        argNames: ["pluginId", "locale"],
+      );
+
+  @override
   void crateApiPluginStartRegisteredPluginWithGrants({
     required String pluginId,
     required PluginGrants grants,
@@ -539,7 +615,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(pluginId, serializer);
           sse_encode_box_autoadd_plugin_grants(grants, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -559,13 +635,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  void crateApiPluginStartRegisteredPluginWithGrantsLocale({
+    required String pluginId,
+    required PluginGrants grants,
+    String? locale,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pluginId, serializer);
+          sse_encode_box_autoadd_plugin_grants(grants, serializer);
+          sse_encode_opt_String(locale, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta:
+            kCrateApiPluginStartRegisteredPluginWithGrantsLocaleConstMeta,
+        argValues: [pluginId, grants, locale],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiPluginStartRegisteredPluginWithGrantsLocaleConstMeta =>
+      const TaskConstMeta(
+        debugName: "start_registered_plugin_with_grants_locale",
+        argNames: ["pluginId", "grants", "locale"],
+      );
+
+  @override
   void crateApiPluginStopPlugin({required String pluginId}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(pluginId, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,

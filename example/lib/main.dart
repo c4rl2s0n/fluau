@@ -37,6 +37,12 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
       ),
+      builder: (context, child) {
+        return Fluau(
+          locale: Localizations.localeOf(context),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const PluginDemoPage(),
     );
   }

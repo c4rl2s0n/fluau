@@ -1,3 +1,12 @@
+## 0.1.19
+
+- Host chrome: `FluauStrings` + `Fluau` scope; widgets-only grant sheet
+  (Navigator route, no Material/Cupertino) and plugin view spinner/error.
+- Plugin ARB i18n: load `strings/` or `l10n/*.arb`, inject Lua `strings`
+  (plain props + MessageFormat callables); optional `locales` in plugin.yaml.
+- Bridge: `registerPluginStrings`, locale on `startRegisteredPlugin*`.
+- Align with crates.io `fluau` 0.1.8.
+
 ## 0.1.18
 
 - Add `PluginPermissionController` (optional `PluginGrantStore`) for resolve /

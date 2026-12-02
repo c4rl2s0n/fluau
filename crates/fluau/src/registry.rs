@@ -88,6 +88,8 @@ struct RegisteredPlugin {
     script_source: String,
     /// Module name → source (e.g. "helpers" → lib contents).
     modules: HashMap<String, String>,
+    /// Optional ARB string bundle (`default` / `supported` / `catalogs`).
+    strings: Option<crate::strings::PluginStringBundle>,
 }
 
 /// One vendored Lua module shipped with a plugin package.
@@ -325,9 +327,19 @@ pub fn resolve_session_grants(
 
 /// Register (or replace) a plugin with its Lua source and optional modules.
 pub fn register_plugin(
+    manifest: PluginManifest,
+    script_source: String,
+    modules: Vec<PluginModule>,
+) -> Result<(), String> {
+    register_plugin_with_strings(manifest, script_source, modules, None)
+}
+
+/// Register (or replace) a plugin, optionally attaching an ARB strings bundle JSON.
+pub fn register_plugin_with_strings(
     mut manifest: PluginManifest,
     script_source: String,
     modules: Vec<PluginModule>,
+    strings_bundle_json: Option<String>,
 ) -> Result<(), String> {
     if manifest.id.is_empty() {
         return Err("plugin id must not be empty".to_string());
@@ -355,6 +367,13 @@ pub fn register_plugin(
         module_map.insert(m.name, m.source);
     }
 
+    let strings = match strings_bundle_json {
+        Some(raw) if !raw.trim().is_empty() => {
+            Some(crate::strings::PluginStringBundle::from_json(&raw)?)
+        }
+        _ => None,
+    };
+
     let mut reg = REGISTRY.lock().map_err(|e| e.to_string())?;
     let id = manifest.id.clone();
     reg.insert(
@@ -363,9 +382,28 @@ pub fn register_plugin(
             manifest,
             script_source,
             modules: module_map,
+            strings,
         },
     );
     Ok(())
+}
+
+/// Attach / replace the ARB strings bundle for an already-registered plugin.
+pub fn register_plugin_strings(plugin_id: &str, bundle_json: &str) -> Result<(), String> {
+    let bundle = crate::strings::PluginStringBundle::from_json(bundle_json)?;
+    let mut reg = REGISTRY.lock().map_err(|e| e.to_string())?;
+    let plugin = reg
+        .get_mut(plugin_id)
+        .ok_or_else(|| format!("plugin not registered: {plugin_id}"))?;
+    plugin.strings = Some(bundle);
+    Ok(())
+}
+
+pub fn get_strings(plugin_id: &str) -> Result<Option<crate::strings::PluginStringBundle>, String> {
+    let reg = REGISTRY.lock().map_err(|e| e.to_string())?;
+    reg.get(plugin_id)
+        .map(|p| p.strings.clone())
+        .ok_or_else(|| format!("plugin not registered: {plugin_id}"))
 }
 
 pub fn list_plugins() -> Result<Vec<PluginManifest>, String> {

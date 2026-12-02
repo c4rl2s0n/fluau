@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:yaml/yaml.dart';
 
+import 'arb_catalog.dart';
 import 'bridge.dart';
 import 'dto.dart';
 
@@ -51,6 +52,12 @@ class PluginRegistryLoader {
         scriptSource: script,
         modules: modules,
       );
+
+      final arbBundle = await _loadArbBundle(manifestDir, map);
+      if (arbBundle != null && !arbBundle.isEmpty) {
+        bridge.registerPluginStrings(manifest.id, arbBundle.toBundleJson());
+      }
+
       registered.add(manifest);
     }
     return registered;
@@ -244,6 +251,35 @@ class PluginRegistryLoader {
   static List<String> _stringList(dynamic value) {
     if (value is! List) return const [];
     return value.map((e) => e.toString()).toList();
+  }
+
+  /// Load `strings/*.arb` (or `l10n/*.arb`) next to the plugin manifest.
+  static Future<PluginArbBundle?> _loadArbBundle(
+    String packageDir,
+    Map<String, dynamic> map,
+  ) async {
+    final localeToArb = <String, String>{};
+    for (final dirName in const ['strings', 'l10n']) {
+      final prefix =
+          packageDir.isEmpty ? '$dirName/' : '$packageDir/$dirName/';
+      try {
+        final manifestJson = await rootBundle.loadString('AssetManifest.json');
+        final assets = jsonDecode(manifestJson) as Map<String, dynamic>;
+        for (final key in assets.keys) {
+          if (!key.startsWith(prefix) || !key.endsWith('.arb')) continue;
+          final file = key.substring(prefix.length);
+          if (file.contains('/')) continue;
+          final locale = file.substring(0, file.length - 4);
+          localeToArb[locale] = await rootBundle.loadString(key);
+        }
+      } catch (_) {}
+      if (localeToArb.isNotEmpty) break;
+    }
+    if (localeToArb.isEmpty) return null;
+    return PluginArbBundle.fromManifestAndArbs(
+      manifestMap: map,
+      localeToArbJson: localeToArb,
+    );
   }
 
   static Future<List<PluginModuleDto>> _loadLibModules(

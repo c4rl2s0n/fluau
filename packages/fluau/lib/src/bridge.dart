@@ -31,15 +31,24 @@ abstract class LuaPluginBridge {
     required List<PluginModuleDto> modules,
   });
 
+  /// Attach ARB bundle JSON (`default` / `supported` / `catalogs`) to [pluginId].
+  ///
+  /// Default no-op so older stamped adapters keep compiling until re-bootstrap.
+  void registerPluginStrings(String pluginId, String bundleJson) {}
+
   List<PluginManifestDto> listPlugins();
 
   PluginManifestDto getPlugin(String pluginId);
 
   bool pluginHasCapability(String pluginId, String capability);
 
-  void startRegisteredPlugin(String pluginId);
+  void startRegisteredPlugin(String pluginId, {String? locale});
 
-  void startRegisteredPluginWithGrants(String pluginId, PluginGrantsDto grants);
+  void startRegisteredPluginWithGrants(
+    String pluginId,
+    PluginGrantsDto grants, {
+    String? locale,
+  });
 
   void startPlugin(String pluginId, String script);
 
