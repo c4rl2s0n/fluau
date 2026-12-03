@@ -69,12 +69,25 @@ pub struct StackFrameDto {
     pub locals: Vec<LocalValue>,
 }
 
+/// How the next singlestep resume should decide when to pause again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StepIntent {
+    /// Pause on the next source line at any depth.
+    Into,
+    /// Pause on the next line at or above the depth where we started.
+    Over { base_depth: i32 },
+    /// Pause once stack depth drops below where we started.
+    Out { base_depth: i32 },
+}
+
 struct PluginDebug {
     lua: Lua,
     attached: bool,
     /// Skip the next break callback (resume past re-hit breakpoint).
     skip_next_break: bool,
-    /// While stepping, ignore `debugstep` until `currentline` leaves this line.
+    /// Active step mode while singlestep is on (`None` = continue / not stepping).
+    step_intent: Option<StepIntent>,
+    /// While stepping into/over, ignore `debugstep` until `currentline` leaves this line.
     step_from_line: Option<i32>,
     last_pause: Option<PauseSnapshot>,
     /// Yielded entrypoint thread waiting for continue/step.
@@ -151,6 +164,7 @@ pub fn attach(plugin_id: &str, lua: &Lua) -> Result<(), String> {
             lua: lua.clone(),
             attached: true,
             skip_next_break: false,
+            step_intent: None,
             step_from_line: None,
             last_pause: None,
             paused_thread: None,
@@ -238,20 +252,42 @@ pub(crate) fn should_skip_break(plugin_id: &str) -> bool {
     }
 }
 
-/// True when a step hook still reports the line we stepped from (stay running).
-pub(crate) fn should_ignore_step_line(plugin_id: &str, line: i32) -> bool {
+/// True when a step hook should keep running (same line, inside a callee, etc.).
+pub(crate) fn should_ignore_step(plugin_id: &str, line: i32, depth: i32) -> bool {
     let Ok(state) = STATE.lock() else {
         return false;
     };
     let Some(dbg) = state.get(plugin_id) else {
         return false;
     };
-    matches!(dbg.step_from_line, Some(from) if from == line)
+    let Some(intent) = dbg.step_intent else {
+        // Singlestep without an intent shouldn't happen; ignore stray hooks.
+        return true;
+    };
+    match intent {
+        StepIntent::Into => matches!(dbg.step_from_line, Some(from) if from == line),
+        StepIntent::Over { base_depth } => {
+            if depth > base_depth {
+                // Inside a callee — keep running until we return.
+                true
+            } else if depth == base_depth {
+                matches!(dbg.step_from_line, Some(from) if from == line)
+            } else {
+                // Returned past the frame — pause.
+                false
+            }
+        }
+        StepIntent::Out { base_depth } => {
+            // Keep running until the current frame returns.
+            depth >= base_depth
+        }
+    }
 }
 
 pub(crate) fn record_pause(plugin_id: &str, snapshot: PauseSnapshot) {
     if let Ok(mut state) = STATE.lock() {
         if let Some(dbg) = state.get_mut(plugin_id) {
+            dbg.step_intent = None;
             dbg.step_from_line = None;
             dbg.last_pause = Some(snapshot);
         }
@@ -328,11 +364,19 @@ pub fn locals(plugin_id: &str, frame: u32) -> Result<Vec<LocalValue>, String> {
 }
 
 pub fn continue_execution(plugin_id: &str) -> Result<ContinueResult, String> {
-    resume_paused(plugin_id, false)
+    resume_paused(plugin_id, None)
 }
 
 pub fn step_into(plugin_id: &str) -> Result<ContinueResult, String> {
-    resume_paused(plugin_id, true)
+    resume_paused(plugin_id, Some(StepIntent::Into))
+}
+
+pub fn step_over(plugin_id: &str) -> Result<ContinueResult, String> {
+    resume_paused(plugin_id, Some(StepIntent::Over { base_depth: 0 }))
+}
+
+pub fn step_out(plugin_id: &str) -> Result<ContinueResult, String> {
+    resume_paused(plugin_id, Some(StepIntent::Out { base_depth: 0 }))
 }
 
 #[derive(Debug)]
@@ -344,8 +388,11 @@ pub enum ContinueResult {
     },
 }
 
-fn resume_paused(plugin_id: &str, step: bool) -> Result<ContinueResult, String> {
-    let (lua, thread, kind) = {
+fn resume_paused(
+    plugin_id: &str,
+    intent: Option<StepIntent>,
+) -> Result<ContinueResult, String> {
+    let (lua, thread, kind, stepping) = {
         let mut state = STATE.lock().map_err(|e| e.to_string())?;
         let dbg = state
             .get_mut(plugin_id)
@@ -359,14 +406,32 @@ fn resume_paused(plugin_id: &str, step: bool) -> Result<ContinueResult, String> 
             .last_pause
             .as_ref()
             .and_then(|s| s.frames.first().map(|f| f.line));
+        let last_depth = dbg
+            .last_pause
+            .as_ref()
+            .map(|s| s.frames.len() as i32)
+            .unwrap_or(1);
         // Only skip a re-hit of LOP_BREAK when leaving a breakpoint pause.
         dbg.skip_next_break = matches!(last_reason, Some(PauseReason::Breakpoint));
-        dbg.step_from_line = if step { last_line } else { None };
-        (dbg.lua.clone(), thread, dbg.pause_kind)
+        let resolved = intent.map(|i| match i {
+            StepIntent::Into => StepIntent::Into,
+            StepIntent::Over { .. } => StepIntent::Over {
+                base_depth: last_depth,
+            },
+            StepIntent::Out { .. } => StepIntent::Out {
+                base_depth: last_depth,
+            },
+        });
+        dbg.step_intent = resolved;
+        dbg.step_from_line = match resolved {
+            Some(StepIntent::Into | StepIntent::Over { .. }) => last_line,
+            _ => None,
+        };
+        (dbg.lua.clone(), thread, dbg.pause_kind, resolved.is_some())
     };
 
     // Must target the coroutine Thread — Luau singlestep is per-lua_State.
-    ffi::set_single_step_thread(&lua, &thread, step)?;
+    ffi::set_single_step_thread(&lua, &thread, stepping)?;
 
     let resume_result = thread.resume::<mlua::MultiValue>(());
     match thread.status() {
@@ -378,6 +443,8 @@ fn resume_paused(plugin_id: &str, step: bool) -> Result<ContinueResult, String> 
             if let Some(dbg) = state.get_mut(plugin_id) {
                 dbg.last_pause = None;
                 dbg.paused_thread = None;
+                dbg.step_intent = None;
+                dbg.step_from_line = None;
                 dbg.pause_kind = PauseKind::Event;
             }
             let _ = ffi::set_single_step_thread(&lua, &thread, false);
@@ -387,7 +454,7 @@ fn resume_paused(plugin_id: &str, step: bool) -> Result<ContinueResult, String> 
             let _ = resume_result;
             store_paused_thread(plugin_id, thread);
             let info = take_pause_info(plugin_id).unwrap_or(DebugPauseInfo {
-                reason: if step {
+                reason: if stepping {
                     "step".into()
                 } else {
                     "breakpoint".into()

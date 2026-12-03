@@ -62,8 +62,8 @@ Typical host wiring:
    and 1-based lines (Luau may snap to the next executable line).
 4. On pause (stream or `debugPauseJson`), `applyPauseJson` drives stack/locals
    and the source PC highlight.
-5. `continueExecution` / `stepInto`; when status is finished, take
-   `finishedResponse` and `applyResponse` on the plugin host.
+5. `continueExecution` / `stepInto` / `stepOver` / `stepOut`; when status is
+   finished, take `finishedResponse` and `applyResponse` on the plugin host.
 6. Optional: `runRenderAwaitDebug()` for a Rust-first render that waits through
    pauses and returns the final `PluginResponseDto`.
 
@@ -77,19 +77,21 @@ line breakpoints and locals resolve reliably.
 - **Locals and upvalues** — frame bindings include a `kind` of `local` or
   `upvalue`. Closure state such as a counter’s `count` appears as an upvalue
   when paused inside the handler.
-- **Step-into** — advances to the next source line (instruction-level hooks on
-  the same line are collapsed). Singlestep is applied on the paused coroutine
-  thread, not only the host main state.
+- **Step-into / over / out** — into advances to the next source line at any
+  depth; over stays at the current stack depth (skips callees); out returns to
+  the caller. Instruction-level hooks on the same line are collapsed. Singlestep
+  is applied on the paused coroutine thread, not only the host main state.
 
 ## Example
 
 The repo example opens a **Plugin debugger** screen: preview + source/stack/locals
-UI, plus **Run render (Rust)** for the async entry. Copy that shell if you want
-the same chrome; keep using `FluauDebugController` either way.
+UI, plus **Run render (Rust)** for the async entry. The **Plugin IDE** also
+embeds debug (gutter, PC highlight, pause stack/locals, rebind-on-Run) — see
+[IDE.md](IDE.md). Copy either shell; keep using `FluauDebugController` either way.
 
 ## Limits
 
-- Opt-in attach per plugin; not a full IDE (no step-over/out, watches, or deep
+- Opt-in attach per plugin; not a full IDE (no watches, value edit, or deep
   table expansion yet).
 - Tables/functions serialize as type stubs in the locals pane.
 - Live re-query after pause still reads the snapshot taken at the break.

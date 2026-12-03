@@ -123,6 +123,34 @@ class FluauDebugController extends ChangeNotifier {
     }
   }
 
+  /// Re-attach and restore breakpoints after the host recreates the Lua session.
+  ///
+  /// `stopPlugin` / `startRegistered` always run Rust `on_session_stop`, which
+  /// detaches and clears chunks while Dart may still show [attached] == true.
+  Future<void> rebindAfterSessionRestart() async {
+    final shouldAttach = attached;
+    final saved = {
+      for (final e in breakpoints.entries) e.key: Set<int>.from(e.value),
+    };
+    attached = false;
+    paused = false;
+    pauseJson = null;
+    frames = const [];
+    locals = const [];
+    finishedResponse = null;
+    breakpoints.clear();
+    notifyListeners();
+    if (!shouldAttach) return;
+    await attach();
+    for (final e in saved.entries) {
+      for (final line in e.value) {
+        try {
+          setBreakpoint(e.key, line);
+        } catch (_) {}
+      }
+    }
+  }
+
   int setBreakpoint(String source, int line) {
     final placed = _bridge.debugSetBreakpoint(pluginId, source, line);
     breakpoints.putIfAbsent(source, () => <int>{}).add(placed);
@@ -202,6 +230,18 @@ class FluauDebugController extends ChangeNotifier {
 
   Future<String> stepInto() async {
     final raw = await _bridge.debugStepInto(pluginId);
+    _applyContinueResult(raw);
+    return raw;
+  }
+
+  Future<String> stepOver() async {
+    final raw = await _bridge.debugStepOver(pluginId);
+    _applyContinueResult(raw);
+    return raw;
+  }
+
+  Future<String> stepOut() async {
+    final raw = await _bridge.debugStepOut(pluginId);
     _applyContinueResult(raw);
     return raw;
   }

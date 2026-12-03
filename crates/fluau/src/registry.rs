@@ -367,15 +367,16 @@ pub fn register_plugin_with_strings(
         module_map.insert(m.name, m.source);
     }
 
+    let mut reg = REGISTRY.lock().map_err(|e| e.to_string())?;
+    let id = manifest.id.clone();
     let strings = match strings_bundle_json {
         Some(raw) if !raw.trim().is_empty() => {
             Some(crate::strings::PluginStringBundle::from_json(&raw)?)
         }
-        _ => None,
+        // Re-register without a bundle keeps any previously attached ARB
+        // (IDE edit/run paths call register_plugin and must not wipe i18n).
+        _ => reg.get(&id).and_then(|p| p.strings.clone()),
     };
-
-    let mut reg = REGISTRY.lock().map_err(|e| e.to_string())?;
-    let id = manifest.id.clone();
     reg.insert(
         id,
         RegisteredPlugin {

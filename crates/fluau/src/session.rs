@@ -360,6 +360,18 @@ pub fn debug_step_into_round(plugin_id: &str) -> Result<String, String> {
     finish_debug_resume(plugin_id, crate::debug::step_into(plugin_id)?)
 }
 
+/// Step over the current line (skip callee frames). Same JSON as [`debug_continue_round`].
+#[cfg(feature = "debug-runtime")]
+pub fn debug_step_over_round(plugin_id: &str) -> Result<String, String> {
+    finish_debug_resume(plugin_id, crate::debug::step_over(plugin_id)?)
+}
+
+/// Step out of the current frame. Same JSON as [`debug_continue_round`].
+#[cfg(feature = "debug-runtime")]
+pub fn debug_step_out_round(plugin_id: &str) -> Result<String, String> {
+    finish_debug_resume(plugin_id, crate::debug::step_out(plugin_id)?)
+}
+
 /// Async-friendly render: if the debugger parks, wait until continue finishes the round.
 #[cfg(feature = "debug-runtime")]
 pub fn render_plugin_await_debug(plugin_id: &str) -> Result<PluginResponse, String> {

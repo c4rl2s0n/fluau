@@ -155,7 +155,17 @@ class _DebuggerPane extends StatelessWidget {
               FilledButton.tonal(
                 onPressed:
                     controller.paused ? () => controller.stepInto() : null,
-                child: const Text('Step'),
+                child: const Text('Step into'),
+              ),
+              FilledButton.tonal(
+                onPressed:
+                    controller.paused ? () => controller.stepOver() : null,
+                child: const Text('Step over'),
+              ),
+              FilledButton.tonal(
+                onPressed:
+                    controller.paused ? () => controller.stepOut() : null,
+                child: const Text('Step out'),
               ),
             ],
           ),

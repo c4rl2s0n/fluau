@@ -386,3 +386,15 @@ pub fn debug_step_into(plugin_id: String) -> Result<String, String> {
     ensure();
     fluau::debug_step_into_round(&plugin_id)
 }
+
+/// Step over the current line (skip callee frames). Same result shape as [`debug_continue`].
+pub fn debug_step_over(plugin_id: String) -> Result<String, String> {
+    ensure();
+    fluau::debug_step_over_round(&plugin_id)
+}
+
+/// Step out of the current frame. Same result shape as [`debug_continue`].
+pub fn debug_step_out(plugin_id: String) -> Result<String, String> {
+    ensure();
+    fluau::debug_step_out_round(&plugin_id)
+}

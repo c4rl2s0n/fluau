@@ -13,8 +13,8 @@ mod tests;
 
 pub use controller::{
     attach, clear_breakpoint, continue_execution, detach, is_attached, locals, pause_kind,
-    set_breakpoint, set_pause_kind, stack, step_into, ContinueResult, DebugPauseInfo, PauseKind,
-    StackFrameDto as StackFrame,
+    set_breakpoint, set_pause_kind, stack, step_into, step_out, step_over, ContinueResult,
+    DebugPauseInfo, PauseKind, StackFrameDto as StackFrame,
 };
 pub use notify::{
     cancel_waiter, complete_waiter, has_waiter, notify_pause, prepare_waiter, set_pause_listener,

@@ -24,6 +24,7 @@ class _IdeDemoPageState extends State<IdeDemoPage> {
   PluginHostController? _host;
   String? _error;
   bool _booting = true;
+  bool _wasPaused = false;
 
   @override
   void initState() {
@@ -51,8 +52,20 @@ class _IdeDemoPageState extends State<IdeDemoPage> {
 
       await language.start(definitions: workspace.definitionFiles);
 
-      final host = PluginHostController(pluginId: widget.pluginId);
+      if (!mounted) return;
+      final loc = Fluau.localeOf(context);
+      final localeTag = loc == null
+          ? null
+          : (loc.countryCode != null && loc.countryCode!.isNotEmpty
+              ? '${loc.languageCode}_${loc.countryCode}'
+              : loc.languageCode);
+      final host = PluginHostController(
+        pluginId: widget.pluginId,
+        locale: localeTag,
+      );
       final debug = FluauDebugController(pluginId: widget.pluginId);
+      host.addListener(_onHostChanged);
+      debug.addListener(_onDebugChanged);
 
       await workspace.registerToHost();
       await host.startRegistered();
@@ -74,8 +87,33 @@ class _IdeDemoPageState extends State<IdeDemoPage> {
     }
   }
 
+  void _onHostChanged() {
+    final host = _host;
+    final debug = _debug;
+    if (host == null || debug == null) return;
+    final pause = host.debugPauseJson;
+    if (pause != null && pause != debug.pauseJson) {
+      debug.applyPauseJson(pause);
+    }
+  }
+
+  void _onDebugChanged() {
+    final host = _host;
+    final debug = _debug;
+    if (host == null || debug == null) return;
+    if (_wasPaused && !debug.paused) {
+      final response = debug.finishedResponse;
+      if (response != null) {
+        host.applyResponse(response);
+      }
+    }
+    _wasPaused = debug.paused;
+  }
+
   @override
   void dispose() {
+    _host?.removeListener(_onHostChanged);
+    _debug?.removeListener(_onDebugChanged);
     _workspace?.disposeFacade();
     _debug?.dispose();
     _host?.dispose();
@@ -133,8 +171,14 @@ class _IdeDemoPageState extends State<IdeDemoPage> {
         preview: preview,
         onRun: () async {
           await workspace.registerToHost();
+          // startRegistered stops the session (Rust detaches) then bootstraps.
           await host?.startRegistered();
           await _debug?.loadSources();
+          await _debug?.rebindAfterSessionRestart();
+          // Bootstrap already ran unattached; re-fire so restored BPs can park.
+          if (_debug?.attached == true) {
+            await host?.onEvent({'type': 'bootstrap'});
+          }
         },
       ),
     );

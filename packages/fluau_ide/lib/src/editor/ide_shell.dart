@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../document_store.dart';
 import '../workspace_facade.dart';
+import 'debug_panel.dart';
 import 'luau_editor.dart';
 
 /// File list + [LuauEditor] + Run, with optional debugger controller.
@@ -128,6 +129,10 @@ class _IdeShellState extends State<IdeShell> {
         await widget.onRun!();
       } else {
         await widget.workspace.run();
+        await widget.debug?.loadSources();
+        await widget.debug?.rebindAfterSessionRestart();
+        // Hosts that pass [onRun] should re-fire bootstrap after rebind so
+        // restored breakpoints can pause; default path only rebinds attach.
       }
     } catch (e) {
       if (mounted) {
@@ -147,76 +152,102 @@ class _IdeShellState extends State<IdeShell> {
         .toList();
     final open = _open;
     final wide = MediaQuery.sizeOf(context).width >= 900;
+    final debug = widget.debug;
 
     final editorPane = Column(
       children: [
         Material(
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final d in docs)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: ChoiceChip(
-                            label: Text(d.path + (d.dirty ? ' *' : '')),
-                            selected: d.uri == _openUri,
-                            onSelected: (_) => setState(() => _openUri = d.uri),
+          child: SizedBox(
+            height: 48,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Row(
+                      children: [
+                        for (final d in docs)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: ChoiceChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(d.path + (d.dirty ? ' *' : '')),
+                              selected: d.uri == _openUri,
+                              onSelected: (_) =>
+                                  setState(() => _openUri = d.uri),
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              TextButton.icon(
-                key: const ValueKey('ide_run'),
-                onPressed: _running ? null : _run,
-                icon: _running
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.play_arrow),
-                label: const Text('Run'),
-              ),
-              if (widget.debug != null) ...[
-                IconButton(
-                  tooltip: widget.debug!.attached ? 'Detach' : 'Attach',
-                  onPressed: () async {
-                    if (widget.debug!.attached) {
-                      await widget.debug!.detach();
-                    } else {
-                      await widget.debug!.attach();
-                    }
-                    setState(() {});
-                  },
-                  icon: Icon(
-                    widget.debug!.attached
-                        ? Icons.link_off
-                        : Icons.bug_report,
+                TextButton.icon(
+                  key: const ValueKey('ide_run'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
+                  onPressed: _running ? null : _run,
+                  icon: _running
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.play_arrow, size: 18),
+                  label: const Text('Run'),
                 ),
-                IconButton(
-                  tooltip: 'Continue',
-                  onPressed: widget.debug!.paused
-                      ? () => widget.debug!.continueExecution()
-                      : null,
-                  icon: const Icon(Icons.play_circle_outline),
-                ),
-                IconButton(
-                  tooltip: 'Step',
-                  onPressed: widget.debug!.paused
-                      ? () => widget.debug!.stepInto()
-                      : null,
-                  icon: const Icon(Icons.keyboard_arrow_down),
-                ),
+                if (debug != null) ...[
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: debug.attached ? 'Detach' : 'Attach',
+                    onPressed: () async {
+                      if (debug.attached) {
+                        await debug.detach();
+                      } else {
+                        await debug.attach();
+                      }
+                      setState(() {});
+                    },
+                    icon: Icon(
+                      debug.attached ? Icons.link_off : Icons.bug_report,
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Continue',
+                    onPressed: debug.paused
+                        ? () => debug.continueExecution()
+                        : null,
+                    icon: const Icon(Icons.play_circle_outline),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Step into',
+                    onPressed:
+                        debug.paused ? () => debug.stepInto() : null,
+                    icon: const Icon(Icons.keyboard_arrow_down),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Step over',
+                    onPressed:
+                        debug.paused ? () => debug.stepOver() : null,
+                    icon: const Icon(Icons.keyboard_arrow_right),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Step out',
+                    onPressed:
+                        debug.paused ? () => debug.stepOut() : null,
+                    icon: const Icon(Icons.keyboard_arrow_up),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         Expanded(
@@ -237,15 +268,37 @@ class _IdeShellState extends State<IdeShell> {
       ],
     );
 
-    if (!wide || widget.preview == null) {
-      return editorPane;
+    final mainRow = (!wide || widget.preview == null)
+        ? editorPane
+        : Row(
+            children: [
+              Expanded(flex: 3, child: editorPane),
+              const VerticalDivider(width: 1),
+              Expanded(flex: 2, child: widget.preview!),
+            ],
+          );
+
+    // Same Column shape whenever debug is wired; only the strip height changes
+    // so pause/unpause does not remount the editor tree.
+    if (debug == null) {
+      return mainRow;
     }
 
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(flex: 3, child: editorPane),
-        const VerticalDivider(width: 1),
-        Expanded(flex: 2, child: widget.preview!),
+        Expanded(child: mainRow),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeInOut,
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            height: debug.paused ? 180 : 0,
+            child: debug.paused
+                ? IdeDebugPanel(controller: debug)
+                : const SizedBox.shrink(),
+          ),
+        ),
       ],
     );
   }

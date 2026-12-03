@@ -53,7 +53,7 @@ class PluginRegistryLoader {
         modules: modules,
       );
 
-      final arbBundle = await _loadArbBundle(manifestDir, map);
+      final arbBundle = await loadArbBundle(manifestDir, map);
       if (arbBundle != null && !arbBundle.isEmpty) {
         bridge.registerPluginStrings(manifest.id, arbBundle.toBundleJson());
       }
@@ -260,7 +260,10 @@ class PluginRegistryLoader {
   }
 
   /// Load `strings/*.arb` (or `l10n/*.arb`) next to the plugin manifest.
-  static Future<PluginArbBundle?> _loadArbBundle(
+  ///
+  /// Public for IDE / workspace hosts that re-register scripts without going
+  /// through [registerFromAssets].
+  static Future<PluginArbBundle?> loadArbBundle(
     String packageDir,
     Map<String, dynamic> map,
   ) async {

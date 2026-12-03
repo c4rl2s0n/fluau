@@ -9,3 +9,4 @@ export 'src/embedded_language_service.dart';
 export 'src/mcp_tools.dart';
 export 'src/editor/luau_editor.dart';
 export 'src/editor/ide_shell.dart';
+export 'src/editor/debug_panel.dart';

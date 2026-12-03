@@ -169,6 +169,14 @@ Future<String> debugContinue({required String pluginId}) =>
 Future<String> debugStepInto({required String pluginId}) =>
     RustLib.instance.api.crateApiPluginDebugStepInto(pluginId: pluginId);
 
+/// Step over the current line (skip callee frames). Same result shape as [`debug_continue`].
+Future<String> debugStepOver({required String pluginId}) =>
+    RustLib.instance.api.crateApiPluginDebugStepOver(pluginId: pluginId);
+
+/// Step out of the current frame. Same result shape as [`debug_continue`].
+Future<String> debugStepOut({required String pluginId}) =>
+    RustLib.instance.api.crateApiPluginDebugStepOut(pluginId: pluginId);
+
 /// Summaries of registered host APIs for grant UI.
 class HostApiInfo {
   final String id;

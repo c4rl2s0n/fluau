@@ -135,9 +135,10 @@ unsafe fn handle_pause(
     } else {
         -1
     };
-    // Instruction-level debugstep often stays on the same source line; keep
-    // running until the line advances so Step matches user expectations.
-    if reason == PauseReason::Step && controller::should_ignore_step_line(&plugin_id, line) {
+    let depth = ffi::lua_stackdepth(state);
+    // Instruction-level debugstep often stays on the same source line; step-over
+    // also skips callee frames — keep running until the intent says pause.
+    if reason == PauseReason::Step && controller::should_ignore_step(&plugin_id, line, depth) {
         return;
     }
 

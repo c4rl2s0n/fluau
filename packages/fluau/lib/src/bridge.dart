@@ -120,4 +120,12 @@ abstract class LuaPluginBridge {
   Future<String> debugStepInto(String pluginId) {
     throw UnsupportedError('fluau debug-runtime not enabled in this host');
   }
+
+  Future<String> debugStepOver(String pluginId) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
+
+  Future<String> debugStepOut(String pluginId) {
+    throw UnsupportedError('fluau debug-runtime not enabled in this host');
+  }
 }

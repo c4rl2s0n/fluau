@@ -25,10 +25,12 @@ class WorkspaceFacade extends ChangeNotifier {
   Directory? _root;
   PluginManifestDto? _manifest;
   final Map<String, String> _definitionFiles = {};
+  String? _arbBundleJson;
 
   Directory? get root => _root;
   PluginManifestDto? get manifest => _manifest;
   Map<String, String> get definitionFiles => Map.unmodifiable(_definitionFiles);
+  String? get arbBundleJson => _arbBundleJson;
 
   String uriFor(String relativePath) =>
       'fluau:///$pluginId/${relativePath.replaceAll('\\', '/')}';
@@ -90,6 +92,12 @@ class WorkspaceFacade extends ChangeNotifier {
       ],
       permissions: PluginRegistryLoader.normalizePermissions(map['permissions']),
     );
+
+    final arbBundle =
+        await PluginRegistryLoader.loadArbBundle(packageAssetDir, map);
+    _arbBundleJson = (arbBundle != null && !arbBundle.isEmpty)
+        ? arbBundle.toBundleJson()
+        : null;
 
     documents.open(uri: uriFor(mainRel), path: mainRel, text: mainText);
 
@@ -175,6 +183,10 @@ class WorkspaceFacade extends ChangeNotifier {
       scriptSource: mainText,
       modules: modules,
     );
+    final arb = _arbBundleJson;
+    if (arb != null && arb.isNotEmpty) {
+      bridge.registerPluginStrings(pluginId, arb);
+    }
     notifyListeners();
   }
 

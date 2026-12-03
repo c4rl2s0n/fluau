@@ -168,6 +168,14 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
   @override
   Future<String> debugStepInto(String pluginId) =>
       frb.debugStepInto(pluginId: pluginId);
+
+  @override
+  Future<String> debugStepOver(String pluginId) =>
+      frb.debugStepOver(pluginId: pluginId);
+
+  @override
+  Future<String> debugStepOut(String pluginId) =>
+      frb.debugStepOut(pluginId: pluginId);
 }
 
 frb.PluginManifest _toFrbManifest(PluginManifestDto m) {

@@ -110,6 +110,125 @@ return d
 }
 
 #[test]
+fn step_over_skips_callee_body() {
+    let lua = Lua::new();
+    let main = lua
+        .load(
+            r#"
+local function inner()
+  local x = 1
+  local y = x + 1
+  return y
+end
+local a = 1
+local b = inner()
+local c = b + 1
+return c
+"#,
+        )
+        .set_name("@over")
+        .set_compiler(mlua::Compiler::new().set_optimization_level(0).set_debug_level(2))
+        .into_function()
+        .unwrap();
+
+    let plugin_id = "over-test";
+    debug::register_chunk(plugin_id, "@over", main.clone());
+    debug::attach(plugin_id, &lua).unwrap();
+    // Break on the call site `local b = inner()`.
+    let placed = debug::set_breakpoint(plugin_id, "@over", 7).unwrap();
+    assert!(placed >= 6, "placed={placed}");
+
+    match invoke_function(&lua, plugin_id, main, ()).unwrap() {
+        InvokeOutcome::Paused => {}
+        InvokeOutcome::Done(v) => panic!("expected pause, got done {v:?}"),
+    }
+    let bp_line = debug::stack(plugin_id).unwrap()[0].line;
+    let bp_depth = debug::stack(plugin_id).unwrap().len();
+
+    match debug::step_over(plugin_id).unwrap() {
+        ContinueResult::Paused(info) => {
+            assert_eq!(info.reason, "step");
+            let line = info.frames[0].line;
+            let depth = info.frames.len();
+            assert!(
+                depth <= bp_depth,
+                "step-over entered callee: depth {depth} > {bp_depth}, frames={:?}",
+                info.frames
+            );
+            assert!(
+                line > bp_line,
+                "expected line after call ({bp_line}), got {line}"
+            );
+            assert!(
+                !info.frames[0].name.contains("inner"),
+                "paused inside inner: {:?}",
+                info.frames[0]
+            );
+        }
+        ContinueResult::Finished { value, .. } => {
+            panic!("step-over finished early with {value:?}");
+        }
+    }
+
+    debug::detach(plugin_id).unwrap();
+}
+
+#[test]
+fn step_out_returns_to_caller() {
+    let lua = Lua::new();
+    let main = lua
+        .load(
+            r#"
+local function inner()
+  local x = 1
+  local y = x + 1
+  return y
+end
+local a = 1
+local b = inner()
+local c = b + 1
+return c
+"#,
+        )
+        .set_name("@out")
+        .set_compiler(mlua::Compiler::new().set_optimization_level(0).set_debug_level(2))
+        .into_function()
+        .unwrap();
+
+    let plugin_id = "out-test";
+    debug::register_chunk(plugin_id, "@out", main.clone());
+    debug::attach(plugin_id, &lua).unwrap();
+    // Break inside `inner` on `local x = 1`.
+    let placed = debug::set_breakpoint(plugin_id, "@out", 3).unwrap();
+    assert!(placed >= 2, "placed={placed}");
+
+    match invoke_function(&lua, plugin_id, main, ()).unwrap() {
+        InvokeOutcome::Paused => {}
+        InvokeOutcome::Done(v) => panic!("expected pause, got done {v:?}"),
+    }
+    let frames_at_bp = debug::stack(plugin_id).unwrap();
+    let bp_depth = frames_at_bp.len();
+    assert!(bp_depth >= 2, "expected nested frame, got {frames_at_bp:?}");
+
+    match debug::step_out(plugin_id).unwrap() {
+        ContinueResult::Paused(info) => {
+            assert_eq!(info.reason, "step");
+            assert!(
+                info.frames.len() < bp_depth,
+                "expected shallower stack after step-out: before={bp_depth} after={:?}",
+                info.frames
+            );
+        }
+        ContinueResult::Finished { value, .. } => {
+            // Valid if the caller has no further stoppable line before return.
+            assert_eq!(value, Value::Integer(3));
+        }
+    }
+
+    debug::detach(plugin_id).unwrap();
+}
+
+#[test]
 fn pause_inside_closure_exposes_upvalue() {
     let lua = Lua::new();
     let main = lua

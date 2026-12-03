@@ -109,15 +109,16 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
       appBar: AppBar(
         title: const Text('Plugin debugger'),
         actions: [
-          TextButton(
+          IconButton(
+            tooltip: 'Run render (Rust)',
             onPressed: _rustRenderBusy ? null : _runRustRender,
-            child: _rustRenderBusy
+            icon: _rustRenderBusy
                 ? const SizedBox(
                     width: 16,
                     height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('Run render (Rust)'),
+                : const Icon(Icons.play_arrow),
           ),
           IconButton(
             tooltip: 'Restart plugin session',

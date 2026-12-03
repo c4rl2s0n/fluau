@@ -64,7 +64,8 @@ pub use session::{
 };
 #[cfg(all(feature = "runtime", feature = "debug-runtime"))]
 pub use session::{
-    debug_continue_round, debug_step_into_round, render_plugin_await_debug,
+    debug_continue_round, debug_step_into_round, debug_step_out_round, debug_step_over_round,
+    render_plugin_await_debug,
 };
 #[cfg(feature = "debug-runtime")]
 pub use debug::{
@@ -73,9 +74,9 @@ pub use debug::{
     continue_execution as debug_continue, detach as debug_detach, is_attached as debug_is_attached,
     locals as debug_locals, notify_pause as debug_notify_pause, prepare_waiter as debug_prepare_waiter,
     set_breakpoint as debug_set_breakpoint, set_pause_listener as debug_set_pause_listener,
-    stack as debug_stack, step_into as debug_step_into, ContinueResult as DebugContinueResult,
-    DebugPauseInfo, LocalValue as DebugLocalValue, PauseKind as DebugPauseKind,
-    StackFrame as DebugStackFrame,
+    stack as debug_stack, step_into as debug_step_into, step_out as debug_step_out,
+    step_over as debug_step_over, ContinueResult as DebugContinueResult, DebugPauseInfo,
+    LocalValue as DebugLocalValue, PauseKind as DebugPauseKind, StackFrame as DebugStackFrame,
 };
 #[cfg(feature = "runtime")]
 pub use setup::{SetupOptions, setup};
