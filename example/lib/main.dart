@@ -140,7 +140,7 @@ class _PluginDemoPageState extends State<PluginDemoPage> {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => IdeDemoPage(pluginId: _pluginId),
+                    builder: (_) => const IdeDemoPage(),
                   ),
                 );
               },

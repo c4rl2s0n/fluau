@@ -4,7 +4,7 @@
 export type EventPayload = { [string]: any }
 -- Callback props: event payload table, or a Lua function (runtime registers
 -- a reserved `{ type = "action", id }` payload; do not emit type "action" by hand).
-export type UiCallback = EventPayload | ((event: EventPayload) -> any)
+export type UiCallback = EventPayload | ((event: EventPayload) -> ())
 export type Widget = string
 
 export type CrossAxisAlignmentPreset = "start" | "center" | "end" | "stretch" | "baseline"
@@ -14,9 +14,9 @@ export type TextColor = "primary" | "secondary" | "error" | "text"
 export type TextSize = "small" | "medium" | "large"
 
 declare enums: {
-  CrossAxisAlignmentPreset: { start: "start", center: "center", end: "end", stretch: "stretch", baseline: "baseline" },
+  CrossAxisAlignmentPreset: { start: "start", center: "center", ["end"]: "end", stretch: "stretch", baseline: "baseline" },
   FontWeightPreset: { normal: "normal", bold: "bold" },
-  MainAxisAlignmentPreset: { start: "start", center: "center", end: "end", spaceBetween: "spaceBetween", spaceAround: "spaceAround", spaceEvenly: "spaceEvenly" },
+  MainAxisAlignmentPreset: { start: "start", center: "center", ["end"]: "end", spaceBetween: "spaceBetween", spaceAround: "spaceAround", spaceEvenly: "spaceEvenly" },
   TextColor: { primary: "primary", secondary: "secondary", error: "error", text: "text" },
   TextSize: { small: "small", medium: "medium", large: "large" },
 }
@@ -80,6 +80,6 @@ declare ui: {
   setState: (key: string, value: string) -> (),
   getAllState: () -> string,
   -- Registers fn for this render; returns payload (optional extra fields).
-  action: (fn: (event: EventPayload) -> any, extra: EventPayload?) -> EventPayload,
+  action: (fn: (event: EventPayload) -> (), extra: EventPayload?) -> EventPayload,
 }
 

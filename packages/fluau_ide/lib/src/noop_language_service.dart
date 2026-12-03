@@ -43,5 +43,8 @@ class NoopLanguageService extends LanguageService {
       null;
 
   @override
+  Future<void> setDefinition(String name, String content) async {}
+
+  @override
   Future<void> disposeService() async {}
 }

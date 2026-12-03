@@ -90,5 +90,8 @@ abstract class LanguageService extends ChangeNotifier {
     required int character,
   });
 
+  /// Update / register a global definition file (`host`, `strings`, …).
+  Future<void> setDefinition(String name, String content);
+
   Future<void> disposeService();
 }

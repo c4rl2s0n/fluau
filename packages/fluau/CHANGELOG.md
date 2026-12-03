@@ -1,3 +1,10 @@
+## 0.1.24
+
+- `PluginRegistrar` / `LuaPluginBridgeRegistrar` for IDE/tooling injection.
+- `IdeHostDebugBinder` in `package:fluau/debug.dart` (host ↔ debug pause/resume).
+- Asset loader rejects `assets/` paths outside the plugin package directory.
+- Security program docs under `docs/security/` (monorepo).
+
 ## 0.1.23
 
 - Optional debugger (`package:fluau/debug.dart`): `FluauDebugController` +

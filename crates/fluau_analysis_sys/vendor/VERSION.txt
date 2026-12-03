@@ -1,0 +1,6 @@
+luau-tag=0.709
+luau-commit=b968ef742741bb2b703afc3b3c53f06608c87481
+luau0-src=0.18.3+luau709
+object-code=private copy of Ast/Common/Config/Compiler/VM from luau0-src + Analysis from luau 0.709
+link-strategy=ld -r + objcopy --keep-global-symbol=fluau_analysis_* (coexist with mlua)
+

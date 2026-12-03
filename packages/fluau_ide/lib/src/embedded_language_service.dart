@@ -19,7 +19,16 @@ class EmbeddedLanguageService extends LanguageService {
   Future<void> start({Map<String, String> definitions = const {}}) async {
     await transport.start();
     for (final e in definitions.entries) {
-      await transport.setDefinition(e.key, e.value);
+      try {
+        await transport.setDefinition(e.key, e.value);
+      } catch (err) {
+        // One bad stub must not kill the IDE; Analysis still runs without it.
+        assert(() {
+          // ignore: avoid_print
+          print('fluau_ide: skipped definition ${e.key}: $err');
+          return true;
+        }());
+      }
     }
     final init = await _request('initialize', {
       'processId': null,
@@ -141,6 +150,13 @@ class EmbeddedLanguageService extends LanguageService {
   }
 
   @override
+  Future<void> setDefinition(String name, String content) async {
+    try {
+      await transport.setDefinition(name, content);
+    } catch (_) {}
+  }
+
+  @override
   Future<void> disposeService() async {
     if (_ready) {
       try {
@@ -160,7 +176,16 @@ class EmbeddedLanguageService extends LanguageService {
       'method': method,
       if (params != null) 'params': params,
     });
-    await transport.handle(msg);
+    final raw = await transport.handle(msg);
+    // Pump may return fluauDiagnostics even for notifications (didOpen/didChange).
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          _absorbDiagnostics(Map<String, dynamic>.from(decoded));
+        }
+      } catch (_) {}
+    }
   }
 
   Future<dynamic> _request(String method, Object? params) async {
@@ -176,7 +201,7 @@ class EmbeddedLanguageService extends LanguageService {
     final decoded = jsonDecode(raw);
     if (decoded is! Map) return null;
     // Server may push diagnostics as a side channel via special responses.
-    _absorbDiagnostics(decoded);
+    _absorbDiagnostics(Map<String, dynamic>.from(decoded));
     if (decoded.containsKey('error')) return null;
     return decoded['result'];
   }

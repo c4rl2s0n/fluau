@@ -6,6 +6,12 @@ import 'workspace_facade.dart';
 ///
 /// Agents should call the same operations a human uses in the IDE — do not add
 /// a parallel intelligence path.
+///
+/// **Trust:** `documents/applyEdit` + `plugin/registerRun` is a full-trust
+/// edit→execute chain. Hosts that expose these tools must authenticate/authorize
+/// the MCP client. `registerRun` uses the workspace registrar start path; when
+/// the host starts without an explicit grant snapshot, the runtime auto-grants
+/// all APIs the plugin requested (see monorepo docs/security).
 class FluauIdeMcpTools {
   FluauIdeMcpTools(this.workspace);
 
@@ -32,9 +38,11 @@ class FluauIdeMcpTools {
   ];
 
   Future<Map<String, dynamic>> listFiles() async {
+    final disk = await workspace.listFiles();
     return {
       'root': workspace.root?.path,
-      'files': [
+      'files': disk,
+      'open': [
         for (final d in documents.documents)
           {'uri': d.uri, 'path': d.path, 'dirty': d.dirty},
       ],
@@ -136,8 +144,11 @@ class FluauIdeMcpTools {
         await workspace.run();
         return {'ok': true};
       case 'stubs/refresh':
+        await workspace.refreshDerivedState();
         return {
           'definitions': workspace.definitionFiles.keys.toList(),
+          if (workspace.lastDerivedError != null)
+            'error': workspace.lastDerivedError,
         };
       default:
         return {

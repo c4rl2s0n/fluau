@@ -8,3 +8,4 @@
 library;
 
 export 'src/debug/debug_controller.dart';
+export 'src/debug/host_debug_binder.dart';

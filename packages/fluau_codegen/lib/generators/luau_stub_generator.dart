@@ -23,7 +23,7 @@ class LuauStubGenerator {
       '-- a reserved `{ type = "action", id }` payload; do not emit type "action" by hand).',
     );
     buffer.writeln(
-      'export type UiCallback = EventPayload | ((event: EventPayload) -> any)',
+      'export type UiCallback = EventPayload | ((event: EventPayload) -> ())',
     );
     buffer.writeln('export type Widget = string');
     buffer.writeln();
@@ -85,11 +85,43 @@ class LuauStubGenerator {
     if (enums.isEmpty) return;
     buffer.writeln('declare enums: {');
     for (final e in enums) {
-      final members = e.values.map((v) => '$v: "$v"').join(', ');
+      final members = e.values.map((v) => '${_tableKey(v)}: "$v"').join(', ');
       buffer.writeln('  ${e.luaName}: { $members },');
     }
     buffer.writeln('}');
     buffer.writeln();
+  }
+
+  /// Quote reserved Luau keywords used as table keys (`end`, `type`, …).
+  static String _tableKey(String name) {
+    const reserved = {
+      'and',
+      'break',
+      'do',
+      'else',
+      'elseif',
+      'end',
+      'false',
+      'for',
+      'function',
+      'if',
+      'in',
+      'local',
+      'nil',
+      'not',
+      'or',
+      'repeat',
+      'return',
+      'then',
+      'true',
+      'until',
+      'while',
+      'continue',
+      'type',
+      'export',
+    };
+    if (reserved.contains(name)) return '["$name"]';
+    return name;
   }
 
   void _writeDataClassTypes(
@@ -153,7 +185,7 @@ class LuauStubGenerator {
       '  -- Registers fn for this render; returns payload (optional extra fields).',
     );
     buffer.writeln(
-      '  action: (fn: (event: EventPayload) -> any, extra: EventPayload?) -> EventPayload,',
+      '  action: (fn: (event: EventPayload) -> (), extra: EventPayload?) -> EventPayload,',
     );
     buffer.writeln('}');
     buffer.writeln();

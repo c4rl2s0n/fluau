@@ -2,7 +2,7 @@ name: fluau_strings
 description: >-
   CLI for fluau plugin ARB → Luau `strings.d.luau` stubs. Pure Dart — safe for
   `dart pub global activate` without the Flutter SDK.
-version: 0.1.0
+version: 0.1.1
 homepage: https://github.com/c4rl2s0n/fluau
 repository: https://github.com/c4rl2s0n/fluau
 issue_tracker: https://github.com/c4rl2s0n/fluau/issues

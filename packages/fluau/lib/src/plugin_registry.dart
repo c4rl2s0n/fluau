@@ -28,9 +28,7 @@ class PluginRegistryLoader {
       final manifestDir = path.contains('/')
           ? path.substring(0, path.lastIndexOf('/'))
           : '';
-      final mainAsset = mainRel.startsWith('assets/')
-          ? mainRel
-          : (manifestDir.isEmpty ? mainRel : '$manifestDir/$mainRel');
+      final mainAsset = _assetUnderPackage(manifestDir, mainRel);
 
       final script = await rootBundle.loadString(mainAsset);
       final modules = await _loadLibModules(manifestDir, map);
@@ -306,9 +304,7 @@ class PluginRegistryLoader {
         final name = entry['name']?.toString();
         final rel = entry['path']?.toString();
         if (name == null || rel == null) continue;
-        final asset = rel.startsWith('assets/')
-            ? rel
-            : (packageDir.isEmpty ? rel : '$packageDir/$rel');
+        final asset = _assetUnderPackage(packageDir, rel);
         final source = await rootBundle.loadString(asset);
         modules.add(PluginModuleDto(name: name, source: source));
       }
@@ -331,5 +327,26 @@ class PluginRegistryLoader {
       }
     } catch (_) {}
     return modules;
+  }
+
+  /// Resolve a manifest-relative or `assets/…` path, staying under [packageDir].
+  static String _assetUnderPackage(String packageDir, String rel) {
+    final normalized = rel.replaceAll('\\', '/');
+    if (normalized.contains('..')) {
+      throw StateError('plugin asset path must not contain ..: $rel');
+    }
+    if (normalized.startsWith('assets/')) {
+      if (packageDir.isEmpty) {
+        throw StateError('assets/ paths require a package directory: $rel');
+      }
+      if (normalized != packageDir && !normalized.startsWith('$packageDir/')) {
+        throw StateError(
+          'plugin asset path must stay under $packageDir: $rel',
+        );
+      }
+      return normalized;
+    }
+    if (packageDir.isEmpty) return normalized;
+    return '$packageDir/$normalized';
   }
 }

@@ -1,0 +1,17 @@
+[package]
+name = "fluau_analysis_sys"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal C ABI over a private Luau.Analysis 0.709 stack for fluau_ide_lsp"
+license = "MIT"
+publish = false
+links = "fluau_luau_analysis"
+
+[dependencies]
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }
+luau0-src = "=0.18.3"
+
+[dev-dependencies]
+serde_json = "1"

@@ -46,27 +46,40 @@ void main(List<String> args) {
   }
 
   final pluginRoot = _pluginRoot(cmd);
-  final arbDir = _resolveArbDir(pluginRoot, cmd['arb-dir'] as String?);
-  final locale = _resolveLocale(pluginRoot, cmd['locale'] as String?);
-  final outPath = cmd['out'] as String? ??
-      p.join(pluginRoot, '_types', 'strings.d.luau');
+  try {
+    final arbDir = _resolveArbDir(pluginRoot, cmd['arb-dir'] as String?);
+    final locale = _resolveLocale(pluginRoot, cmd['locale'] as String?);
+    if (locale.contains('/') || locale.contains('\\') || locale.contains('..')) {
+      throw ArgumentError('locale must be a bare stem, not a path');
+    }
+    final outPath = resolvePathUnderPluginRoot(
+      pluginRoot,
+      cmd['out'] as String? ?? p.join('_types', 'strings.d.luau'),
+    );
 
-  final arbFile = File(p.join(arbDir, '$locale.arb'));
-  if (!arbFile.existsSync()) {
-    stderr.writeln('ARB not found: ${arbFile.path}');
+    final arbFile = File(p.join(arbDir, '$locale.arb'));
+    if (!arbFile.existsSync()) {
+      stderr.writeln('ARB not found: ${arbFile.path}');
+      exit(1);
+    }
+
+    final arb = parseArbJson(arbFile.readAsStringSync());
+    final stub = generateStub(
+      arb: arb,
+      sourceLabel: p.relative(arbFile.path, from: pluginRoot),
+    );
+
+    final outFile = File(outPath);
+    outFile.parent.createSync(recursive: true);
+    outFile.writeAsStringSync(stub);
+    stdout.writeln('Wrote $outPath');
+  } on ArgumentError catch (e) {
+    stderr.writeln(e.message);
+    exit(1);
+  } on FormatException catch (e) {
+    stderr.writeln(e.message);
     exit(1);
   }
-
-  final arb = parseArbJson(arbFile.readAsStringSync());
-  final stub = generateStub(
-    arb: arb,
-    sourceLabel: p.relative(arbFile.path, from: pluginRoot),
-  );
-
-  final outFile = File(outPath);
-  outFile.parent.createSync(recursive: true);
-  outFile.writeAsStringSync(stub);
-  stdout.writeln('Wrote $outPath');
 }
 
 String usage(ArgParser parser) => '''
@@ -93,7 +106,7 @@ String _pluginRoot(ArgResults cmd) {
 
 String _resolveArbDir(String pluginRoot, String? override) {
   if (override != null && override.isNotEmpty) {
-    return p.isAbsolute(override) ? override : p.join(pluginRoot, override);
+    return resolvePathUnderPluginRoot(pluginRoot, override);
   }
   final strings = Directory(p.join(pluginRoot, 'strings'));
   if (strings.existsSync()) return strings.path;

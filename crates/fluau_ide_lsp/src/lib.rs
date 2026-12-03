@@ -1,18 +1,11 @@
 //! In-process Luau LSP message pump for fluau_ide.
 //!
-//! This is an **embedded** backend (no child process). Definition files are
-//! accepted the same way luau-lsp CLI takes `--definitions`. Full
-//! `Luau.Analysis` / upstream luau-lsp linking is the intended intelligence
-//! upgrade; today we provide:
-//! - document sync
-//! - compile diagnostics via mlua (same engine family as fluau runtime)
-//! - completions from Luau keywords + identifiers in the open buffer
-//!
-//! Completions intentionally do **not** scrape `.d.luau` stubs into a parallel
-//! type index — stubs are stored for the Analysis/luau-lsp embed.
+//! Embedded backend (no child process). Definition files are accepted the same
+//! way luau-lsp CLI takes `--definitions`. Intelligence comes from vendored
+//! **Luau.Analysis** (tag 0.709) via [`fluau_analysis_sys`].
 
+use fluau_analysis_sys::AnalysisSession;
 use lazy_static::lazy_static;
-use mlua::{Compiler, Lua};
 use serde_json::{json, Value as JsonValue};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -27,17 +20,34 @@ struct Session {
     definitions: HashMap<String, String>,
     documents: HashMap<String, Doc>,
     initialized: bool,
+    analysis: Option<AnalysisSession>,
 }
 
 impl Session {
     fn new() -> Self {
+        let analysis = AnalysisSession::new().ok();
         Self {
             definitions: HashMap::new(),
             documents: HashMap::new(),
             initialized: false,
+            analysis,
         }
     }
+
+    fn ensure_analysis(&mut self) -> Result<&mut AnalysisSession, String> {
+        if self.analysis.is_none() {
+            self.analysis = Some(AnalysisSession::new()?);
+        }
+        self.analysis
+            .as_mut()
+            .ok_or_else(|| "analysis session unavailable".into())
+    }
 }
+
+/// Match Analysis ABI / Rust wrapper (2 MiB).
+const MAX_SOURCE_BYTES: usize = 2 * 1024 * 1024;
+/// JSON envelope overhead above a max-sized document.
+const MAX_MESSAGE_BYTES: usize = MAX_SOURCE_BYTES + 64 * 1024;
 
 lazy_static! {
     static ref SESSIONS: Mutex<HashMap<u64, Session>> = Mutex::new(HashMap::new());
@@ -57,10 +67,18 @@ pub fn destroy_session(id: u64) {
 }
 
 pub fn set_definition(id: u64, name: &str, content: &str) -> Result<(), String> {
+    if content.len() > MAX_SOURCE_BYTES {
+        return Err(format!(
+            "definition too large: {} bytes (max {MAX_SOURCE_BYTES})",
+            content.len()
+        ));
+    }
     let mut map = SESSIONS.lock().map_err(|e| e.to_string())?;
     let session = map
         .get_mut(&id)
         .ok_or_else(|| format!("unknown session {id}"))?;
+    let analysis = session.ensure_analysis()?;
+    analysis.load_definition(name, content)?;
     session
         .definitions
         .insert(name.to_string(), content.to_string());
@@ -69,6 +87,12 @@ pub fn set_definition(id: u64, name: &str, content: &str) -> Result<(), String> 
 
 /// Handle one LSP JSON-RPC message; returns a JSON-RPC response (or empty for notifications).
 pub fn handle_message(id: u64, message_json: &str) -> Result<String, String> {
+    if message_json.len() > MAX_MESSAGE_BYTES {
+        return Err(format!(
+            "lsp message too large: {} bytes (max {MAX_MESSAGE_BYTES})",
+            message_json.len()
+        ));
+    }
     let msg: JsonValue =
         serde_json::from_str(message_json).map_err(|e| format!("invalid json: {e}"))?;
     let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
@@ -90,7 +114,7 @@ pub fn handle_message(id: u64, message_json: &str) -> Result<String, String> {
                         "completionProvider": { "triggerCharacters": [".", ":"] },
                         "hoverProvider": true,
                     },
-                    "serverInfo": { "name": "fluau-ide-lsp", "version": "0.1.0" }
+                    "serverInfo": { "name": "fluau-ide-lsp", "version": "0.2.0" }
                 }),
                 None,
             )
@@ -98,12 +122,14 @@ pub fn handle_message(id: u64, message_json: &str) -> Result<String, String> {
         "initialized" | "exit" => return Ok(String::new()),
         "shutdown" => (JsonValue::Null, None),
         "textDocument/didOpen" => {
-            apply_did_open(session, &params);
+            apply_did_open(session, &params)?;
             let uri = params
                 .pointer("/textDocument/uri")
                 .and_then(|u| u.as_str())
                 .unwrap_or("");
-            let diags = compile_diagnostics(session, uri);
+            let diags = analysis_diagnostics(session, uri);
+            // Always return diagnostics side-channel so Dart `_notify` can absorb them
+            // (notifications have no id — still include fluauDiagnostics).
             return Ok(json!({
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -113,16 +139,12 @@ pub fn handle_message(id: u64, message_json: &str) -> Result<String, String> {
             .to_string());
         }
         "textDocument/didChange" => {
-            apply_did_change(session, &params);
+            apply_did_change(session, &params)?;
             let uri = params
                 .pointer("/textDocument/uri")
                 .and_then(|u| u.as_str())
                 .unwrap_or("");
-            let diags = compile_diagnostics(session, uri);
-            // Notifications have no id — still return diagnostics side channel when id present.
-            if req_id.is_none() {
-                return Ok(String::new());
-            }
+            let diags = analysis_diagnostics(session, uri);
             return Ok(json!({
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -134,6 +156,9 @@ pub fn handle_message(id: u64, message_json: &str) -> Result<String, String> {
         "textDocument/didClose" => {
             if let Some(uri) = params.pointer("/textDocument/uri").and_then(|u| u.as_str()) {
                 session.documents.remove(uri);
+                if let Some(a) = session.analysis.as_mut() {
+                    let _ = a.remove_document(uri);
+                }
             }
             (JsonValue::Null, None)
         }
@@ -142,7 +167,15 @@ pub fn handle_message(id: u64, message_json: &str) -> Result<String, String> {
                 .pointer("/textDocument/uri")
                 .and_then(|u| u.as_str())
                 .unwrap_or("");
-            let items = completion_items(session, uri);
+            let line = params
+                .pointer("/position/line")
+                .and_then(|n| n.as_u64())
+                .unwrap_or(0) as u32;
+            let character = params
+                .pointer("/position/character")
+                .and_then(|n| n.as_u64())
+                .unwrap_or(0) as u32;
+            let items = analysis_completion(session, uri, line, character);
             (json!({ "isIncomplete": false, "items": items }), None)
         }
         "textDocument/hover" => {
@@ -153,26 +186,23 @@ pub fn handle_message(id: u64, message_json: &str) -> Result<String, String> {
             let line = params
                 .pointer("/position/line")
                 .and_then(|n| n.as_u64())
-                .unwrap_or(0) as usize;
+                .unwrap_or(0) as u32;
             let character = params
                 .pointer("/position/character")
                 .and_then(|n| n.as_u64())
-                .unwrap_or(0) as usize;
-            let hover = hover_at(session, uri, line, character);
+                .unwrap_or(0) as u32;
+            let hover = analysis_hover(session, uri, line, character);
             (hover.unwrap_or(JsonValue::Null), None)
         }
         _ => {
             if req_id.is_none() {
                 return Ok(String::new());
             }
-            (
-                JsonValue::Null,
-                None,
-            )
+            (JsonValue::Null, None)
         }
     };
 
-    if req_id.is_none() {
+    if req_id.is_none() && diagnostics_extra.is_none() {
         return Ok(String::new());
     }
 
@@ -184,12 +214,11 @@ pub fn handle_message(id: u64, message_json: &str) -> Result<String, String> {
     if let Some(d) = diagnostics_extra {
         out["fluauDiagnostics"] = d;
     }
-    // Keep definitions loaded count visible for hosts debugging the embed.
-    let _ = session.definitions.len();
+    let _ = session.initialized;
     Ok(out.to_string())
 }
 
-fn apply_did_open(session: &mut Session, params: &JsonValue) {
+fn apply_did_open(session: &mut Session, params: &JsonValue) -> Result<(), String> {
     let uri = params
         .pointer("/textDocument/uri")
         .and_then(|u| u.as_str())
@@ -200,14 +229,26 @@ fn apply_did_open(session: &mut Session, params: &JsonValue) {
         .and_then(|t| t.as_str())
         .unwrap_or("")
         .to_string();
+    if text.len() > MAX_SOURCE_BYTES {
+        return Err(format!(
+            "document too large: {} bytes (max {MAX_SOURCE_BYTES})",
+            text.len()
+        ));
+    }
     let version = params
         .pointer("/textDocument/version")
         .and_then(|v| v.as_i64())
         .unwrap_or(1);
+    if !uri.is_empty() {
+        if let Ok(a) = session.ensure_analysis() {
+            a.update_document(&uri, &text)?;
+        }
+    }
     session.documents.insert(uri, Doc { text, version });
+    Ok(())
 }
 
-fn apply_did_change(session: &mut Session, params: &JsonValue) {
+fn apply_did_change(session: &mut Session, params: &JsonValue) -> Result<(), String> {
     let uri = params
         .pointer("/textDocument/uri")
         .and_then(|u| u.as_str())
@@ -221,160 +262,109 @@ fn apply_did_change(session: &mut Session, params: &JsonValue) {
         .and_then(|t| t.as_str())
         .map(|s| s.to_string());
     if let Some(text) = text {
-        session.documents.insert(
-            uri.to_string(),
-            Doc { text, version },
-        );
+        if text.len() > MAX_SOURCE_BYTES {
+            return Err(format!(
+                "document too large: {} bytes (max {MAX_SOURCE_BYTES})",
+                text.len()
+            ));
+        }
+        if !uri.is_empty() {
+            if let Ok(a) = session.ensure_analysis() {
+                a.update_document(uri, &text)?;
+            }
+        }
+        session
+            .documents
+            .insert(uri.to_string(), Doc { text, version });
     }
+    Ok(())
 }
 
-fn compile_diagnostics(session: &Session, uri: &str) -> JsonValue {
-    let Some(doc) = session.documents.get(uri) else {
-        return json!([]);
-    };
-    // Skip pure definition files for compile.
+fn analysis_diagnostics(session: &mut Session, uri: &str) -> JsonValue {
     if uri.contains(".d.luau") {
         return json!([]);
     }
-    let lua = Lua::new();
-    let compiler = Compiler::new()
-        .set_optimization_level(0)
-        .set_debug_level(2);
-    match lua
-        .load(&doc.text)
-        .set_name(uri)
-        .set_compiler(compiler)
-        .into_function()
-    {
-        Ok(_) => json!([]),
-        Err(e) => {
-            let msg = e.to_string();
-            let (line, character) = parse_line_col(&msg);
-            json!([{
-                "message": msg,
-                "severity": 1,
-                "range": {
-                    "start": { "line": line, "character": character },
-                    "end": { "line": line, "character": character + 1 }
-                }
-            }])
-        }
-    }
-}
-
-fn parse_line_col(msg: &str) -> (u64, u64) {
-    // Heuristic: look for `:line:` patterns from mlua/Luau.
-    for part in msg.split(|c: char| c == ':' || c == ' ') {
-        if let Ok(n) = part.parse::<u64>() {
-            if n > 0 && n < 100_000 {
-                return (n.saturating_sub(1), 0);
+    let Some(doc) = session.documents.get(uri).map(|d| d.text.clone()) else {
+        return json!([]);
+    };
+    let Ok(analysis) = session.ensure_analysis() else {
+        return json!([]);
+    };
+    let _ = analysis.update_document(uri, &doc);
+    match analysis.check(uri) {
+        Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|_| json!([])),
+        Err(e) => json!([{
+            "message": e,
+            "severity": "error",
+            "range": {
+                "start": { "line": 0, "character": 0 },
+                "end": { "line": 0, "character": 1 }
             }
-        }
+        }]),
     }
-    (0, 0)
 }
 
-const KEYWORDS: &[&str] = &[
-    "and", "break", "do", "else", "elseif", "end", "false", "for", "function",
-    "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true",
-    "until", "while", "continue", "export", "type",
-];
-
-fn completion_items(session: &Session, uri: &str) -> JsonValue {
-    let mut items = Vec::new();
-    for kw in KEYWORDS {
-        items.push(json!({
-            "label": kw,
-            "kind": 14,
-            "detail": "keyword",
-            "insertText": kw,
-        }));
-    }
-    if let Some(doc) = session.documents.get(uri) {
-        for ident in buffer_identifiers(&doc.text) {
-            items.push(json!({
-                "label": ident,
-                "kind": 6,
-                "detail": "identifier",
-                "insertText": ident,
-            }));
+fn analysis_completion(session: &mut Session, uri: &str, line: u32, character: u32) -> JsonValue {
+    let Ok(analysis) = session.ensure_analysis() else {
+        return json!([]);
+    };
+    match analysis.autocomplete(uri, line, character) {
+        Ok(raw) => {
+            let parsed: JsonValue = serde_json::from_str(&raw).unwrap_or(json!([]));
+            map_completion_items(parsed)
         }
+        Err(_) => json!([]),
     }
-    // Definition file names are listed as a reminder they are loaded for Analysis.
-    for name in session.definitions.keys() {
-        items.push(json!({
-            "label": name,
-            "kind": 9,
-            "detail": "definition module (Analysis pending)",
-            "insertText": name,
-        }));
-    }
+}
+
+fn map_completion_items(parsed: JsonValue) -> JsonValue {
+    let Some(arr) = parsed.as_array() else {
+        return json!([]);
+    };
+    let items: Vec<JsonValue> = arr
+        .iter()
+        .filter_map(|item| {
+            let label = item.get("label")?.as_str()?;
+            let detail = item.get("detail").and_then(|d| d.as_str());
+            let insert = item
+                .get("insertText")
+                .and_then(|d| d.as_str())
+                .unwrap_or(label);
+            let kind_str = item.get("kind").and_then(|k| k.as_str()).unwrap_or("text");
+            let kind = match kind_str {
+                "keyword" => 14,
+                "variable" | "binding" => 6,
+                "property" => 5,
+                "function" => 3,
+                "class" | "type" => 7,
+                "module" => 9,
+                _ => 1,
+            };
+            Some(json!({
+                "label": label,
+                "kind": kind,
+                "detail": detail,
+                "insertText": insert,
+            }))
+        })
+        .collect();
     JsonValue::Array(items)
 }
 
-fn buffer_identifiers(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '_' {
-            cur.push(ch);
-        } else if !cur.is_empty() {
-            if cur.len() > 1 && !KEYWORDS.contains(&cur.as_str()) {
-                if !out.contains(&cur) {
-                    out.push(cur.clone());
-                }
-            }
-            cur.clear();
-        }
-    }
-    if cur.len() > 1 && !KEYWORDS.contains(&cur.as_str()) && !out.contains(&cur) {
-        out.push(cur);
-    }
-    out
-}
-
-fn hover_at(session: &Session, uri: &str, line: usize, character: usize) -> Option<JsonValue> {
-    let doc = session.documents.get(uri)?;
-    let lines: Vec<&str> = doc.text.lines().collect();
-    let row = lines.get(line)?;
-    let word = word_at(row, character)?;
-    let mut contents = format!("`{word}`");
-    if KEYWORDS.contains(&word.as_str()) {
-        contents.push_str(" — Luau keyword");
-    }
-    if session.definitions.contains_key(&word) {
-        contents.push_str(" — loaded definition module");
-    }
-    Some(json!({ "contents": { "kind": "markdown", "value": contents } }))
-}
-
-fn word_at(line: &str, character: usize) -> Option<String> {
-    let chars: Vec<char> = line.chars().collect();
-    if character > chars.len() {
+fn analysis_hover(
+    session: &mut Session,
+    uri: &str,
+    line: u32,
+    character: u32,
+) -> Option<JsonValue> {
+    let analysis = session.ensure_analysis().ok()?;
+    let raw = analysis.hover(uri, line, character).ok()?;
+    let parsed: JsonValue = serde_json::from_str(&raw).ok()?;
+    let contents = parsed.get("contents")?.as_str()?;
+    if contents.is_empty() {
         return None;
     }
-    let mut start = character.min(chars.len());
-    while start > 0 {
-        let c = chars[start - 1];
-        if c.is_ascii_alphanumeric() || c == '_' {
-            start -= 1;
-        } else {
-            break;
-        }
-    }
-    let mut end = character.min(chars.len());
-    while end < chars.len() {
-        let c = chars[end];
-        if c.is_ascii_alphanumeric() || c == '_' {
-            end += 1;
-        } else {
-            break;
-        }
-    }
-    if start >= end {
-        return None;
-    }
-    Some(chars[start..end].iter().collect())
+    Some(json!({ "contents": { "kind": "markdown", "value": format!("```luau\n{contents}\n```") } }))
 }
 
 #[cfg(test)]
@@ -382,29 +372,133 @@ mod tests {
     use super::*;
 
     #[test]
-    fn completion_spike_on_fixture() {
+    fn analysis_diagnostics_unknown_then_defined() {
         let id = create_session();
-        set_definition(id, "host", "declare host: {}").unwrap();
-        let init = handle_message(
+        handle_message(
             id,
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
         )
         .unwrap();
-        assert!(init.contains("completionProvider"));
 
         let open = handle_message(
             id,
-            r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/didOpen","params":{"textDocument":{"uri":"fluau:///t/main.lua","languageId":"luau","version":1,"text":"local count = 1\nreturn count\n"}}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/didOpen","params":{"textDocument":{"uri":"fluau:///t/main.luau","languageId":"luau","version":1,"text":"local x = host.ping()\nreturn x\n"}}}"#,
         )
         .unwrap();
-        assert!(open.contains("result"));
+        assert!(
+            open.contains("fluauDiagnostics"),
+            "expected diagnostics side-channel: {open}"
+        );
+        assert!(
+            open.contains("host") || open.contains("Unknown") || open.contains("TypeError"),
+            "expected unknown-global style diagnostic: {open}"
+        );
+
+        set_definition(id, "host", "declare host: { ping: () -> string }\n").unwrap();
+        let change = handle_message(
+            id,
+            r#"{"jsonrpc":"2.0","id":3,"method":"textDocument/didChange","params":{"textDocument":{"uri":"fluau:///t/main.luau","version":2},"contentChanges":[{"text":"local x = host.ping()\nreturn x\n"}]}}"#,
+        )
+        .unwrap();
+        // After defs + recheck, diagnostics array for uri should be empty.
+        let v: JsonValue = serde_json::from_str(&change).unwrap();
+        let diags = v
+            .get("fluauDiagnostics")
+            .and_then(|m| m.get("fluau:///t/main.luau"))
+            .cloned()
+            .unwrap_or(json!([]));
+        assert_eq!(diags, json!([]), "expected clean diagnostics: {change}");
+
+        destroy_session(id);
+    }
+
+    #[test]
+    fn completion_and_hover_from_analysis() {
+        let id = create_session();
+        set_definition(id, "host", "declare host: { ping: () -> string }\n").unwrap();
+        handle_message(
+            id,
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        )
+        .unwrap();
+        handle_message(
+            id,
+            r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/didOpen","params":{"textDocument":{"uri":"fluau:///t/main.luau","languageId":"luau","version":1,"text":"local x = host.\nreturn x\n"}}}"#,
+        )
+        .unwrap();
 
         let comp = handle_message(
             id,
-            r#"{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"fluau:///t/main.lua"},"position":{"line":1,"character":7}}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"fluau:///t/main.luau"},"position":{"line":0,"character":15}}}"#,
         )
         .unwrap();
-        assert!(comp.contains("count") || comp.contains("local"));
+        assert!(
+            comp.contains("ping"),
+            "expected host.ping completion: {comp}"
+        );
+
+        let hover = handle_message(
+            id,
+            r#"{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"fluau:///t/main.luau"},"position":{"line":0,"character":11}}}"#,
+        )
+        .unwrap();
+        assert!(
+            hover.contains("contents"),
+            "expected hover contents: {hover}"
+        );
+
+        destroy_session(id);
+    }
+
+    #[test]
+    fn malformed_json_returns_err() {
+        let id = create_session();
+        let err = handle_message(id, "{not-json").unwrap_err();
+        assert!(err.contains("invalid json"), "got {err}");
+        destroy_session(id);
+    }
+
+    #[test]
+    fn oversized_message_and_definition_rejected() {
+        let id = create_session();
+        let big = "a".repeat(MAX_SOURCE_BYTES + 1);
+        let err = set_definition(id, "host", &big).unwrap_err();
+        assert!(err.contains("too large"), "got {err}");
+
+        let msg = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"u","text":"{big}"}}}}}}"#
+        );
+        // Message itself may exceed MAX_MESSAGE_BYTES or document cap.
+        let err2 = handle_message(id, &msg).unwrap_err();
+        assert!(
+            err2.contains("too large"),
+            "expected size reject, got {err2}"
+        );
+        destroy_session(id);
+    }
+
+    #[test]
+    fn missing_params_and_extreme_position_do_not_panic() {
+        let id = create_session();
+        handle_message(
+            id,
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+        )
+        .unwrap();
+        // didOpen with empty/missing params should not panic.
+        let open = handle_message(
+            id,
+            r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{}}"#,
+        )
+        .unwrap();
+        assert!(open.contains("fluauDiagnostics") || open.is_empty() || open.contains("result"));
+
+        let comp = handle_message(
+            id,
+            r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"fluau:///missing.luau"},"position":{"line":4294967295,"character":4294967295}}}"#,
+        )
+        .unwrap();
+        assert!(comp.contains("items"), "expected completion result: {comp}");
         destroy_session(id);
     }
 }

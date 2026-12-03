@@ -190,6 +190,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  fluau_strings:
+    dependency: transitive
+    description:
+      path: "../packages/fluau_strings"
+      relative: true
+    source: path
+    version: "0.1.0"
   flutter:
     dependency: "direct main"
     description: flutter

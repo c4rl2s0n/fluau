@@ -13,3 +13,10 @@ dart run skills@ get
 That installs the rewritten skills from `packages/fluau/skills/` into
 `.agents/skills/`. Do not publish or copy these `.cursor/skills/` helpers into
 `packages/fluau/skills/` — monorepo-relative links break outside this repo.
+
+## Security assessments
+
+Canonical docs live in [`docs/security/`](../../docs/security/). Thin skills
+(`fluau-security-*`) and agents (`.cursor/agents/fluau-security-*.md`) only
+point at those docs — extend the checklist/prompts there, not in the skill
+bodies.

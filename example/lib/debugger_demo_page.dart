@@ -17,7 +17,7 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
 
   late final FluauDebugController _debug;
   late final PluginHostController _host;
-  bool _wasPaused = false;
+  late final IdeHostDebugBinder _binder;
   bool _rustRenderBusy = false;
 
   @override
@@ -25,8 +25,7 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
     super.initState();
     _debug = FluauDebugController(pluginId: _pluginId);
     _host = PluginHostController(pluginId: _pluginId);
-    _host.addListener(_onHostChanged);
-    _debug.addListener(_onDebugChanged);
+    _binder = IdeHostDebugBinder(host: _host, debug: _debug);
     WidgetsBinding.instance.addPostFrameCallback((_) => _boot());
   }
 
@@ -40,23 +39,6 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
         SnackBar(content: Text('Failed to start plugin: $e')),
       );
     }
-  }
-
-  void _onHostChanged() {
-    final pause = _host.debugPauseJson;
-    if (pause != null && pause != _debug.pauseJson) {
-      _debug.applyPauseJson(pause);
-    }
-  }
-
-  void _onDebugChanged() {
-    if (_wasPaused && !_debug.paused) {
-      final response = _debug.finishedResponse;
-      if (response != null) {
-        _host.applyResponse(response);
-      }
-    }
-    _wasPaused = _debug.paused;
   }
 
   Future<void> _runRustRender() async {
@@ -83,8 +65,7 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
 
   @override
   void dispose() {
-    _host.removeListener(_onHostChanged);
-    _debug.removeListener(_onDebugChanged);
+    _binder.dispose();
     _host.dispose();
     _debug.dispose();
     try {

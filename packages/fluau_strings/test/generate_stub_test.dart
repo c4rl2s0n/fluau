@@ -31,4 +31,21 @@ void main() {
     expect(out, contains('hello: (args: { name: string }) -> string,'));
     expect(out, contains('itemsCount: (args: { count: number }) -> string,'));
   });
+
+  test('rejects hostile ARB message ids', () {
+    expect(
+      () => generateStub(
+        arb: {'evil"; os.execute': 'x'},
+        sourceLabel: 'strings/en.arb',
+      ),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test('resolvePathUnderPluginRoot rejects escape', () {
+    expect(
+      () => resolvePathUnderPluginRoot('/tmp/plugin', '../outside.d.luau'),
+      throwsA(isA<ArgumentError>()),
+    );
+  });
 }
