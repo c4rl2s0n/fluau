@@ -11,6 +11,7 @@ class FluauStrings {
     this.versionLine = _defaultVersionLine,
     this.requiredApisHint =
         'Required APIs cannot be turned off.',
+    this.noHostApisMessage = 'This plugin does not request host APIs.',
     this.requiredLabel = 'Required',
     this.optionalLabel = 'Optional',
     this.cancelLabel = 'Cancel',
@@ -31,6 +32,9 @@ class FluauStrings {
   final String Function(String version) versionLine;
 
   final String requiredApisHint;
+
+  /// Shown on the grant sheet when [PluginManifestDto.permissions.host] is empty.
+  final String noHostApisMessage;
   final String requiredLabel;
   final String optionalLabel;
   final String cancelLabel;
@@ -51,6 +55,7 @@ class FluauStrings {
     String Function(String pluginName)? allowPluginTitle,
     String Function(String version)? versionLine,
     String? requiredApisHint,
+    String? noHostApisMessage,
     String? requiredLabel,
     String? optionalLabel,
     String? cancelLabel,
@@ -64,6 +69,7 @@ class FluauStrings {
       allowPluginTitle: allowPluginTitle ?? this.allowPluginTitle,
       versionLine: versionLine ?? this.versionLine,
       requiredApisHint: requiredApisHint ?? this.requiredApisHint,
+      noHostApisMessage: noHostApisMessage ?? this.noHostApisMessage,
       requiredLabel: requiredLabel ?? this.requiredLabel,
       optionalLabel: optionalLabel ?? this.optionalLabel,
       cancelLabel: cancelLabel ?? this.cancelLabel,

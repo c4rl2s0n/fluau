@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- `#[host_module]` Lua bindings call `PermissionGate::require` for the module
+  id before the trait method (install lives on the generated `*_api_entry`).
+
 ## 0.1.2
 
 - `#[host_module(id = "...", summary = "...")]` — drop `path` / `permission`.

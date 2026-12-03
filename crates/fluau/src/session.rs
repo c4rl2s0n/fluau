@@ -218,11 +218,31 @@ fn inject_require(
             ))
         })?;
 
-        let result: Value = lua
+        let chunk_name = format!("@{name}");
+        #[cfg(feature = "debug-runtime")]
+        let chunk = {
+            let compiler = mlua::Compiler::new()
+                .set_optimization_level(0)
+                .set_debug_level(2);
+            lua.load(&source)
+                .set_name(&chunk_name)
+                .set_compiler(compiler)
+                .into_function()
+                .map_err(|e| {
+                    mlua::Error::runtime(format!("failed to load module '{name}': {e}"))
+                })?
+        };
+        #[cfg(not(feature = "debug-runtime"))]
+        let chunk = lua
             .load(&source)
-            .set_name(&format!("@{name}"))
-            .eval()
+            .set_name(&chunk_name)
+            .into_function()
             .map_err(|e| mlua::Error::runtime(format!("failed to load module '{name}': {e}")))?;
+        #[cfg(feature = "debug-runtime")]
+        crate::debug::register_chunk(&pid, &chunk_name, chunk.clone());
+        let result: Value = chunk.call(()).map_err(|e| {
+            mlua::Error::runtime(format!("failed to load module '{name}': {e}"))
+        })?;
 
         if let Ok(mut cache) = loaded.lock() {
             cache.insert(name, result.clone());
@@ -306,13 +326,192 @@ pub fn is_running(plugin_id: &str) -> Result<bool, String> {
     Ok(sessions.contains_key(plugin_id))
 }
 
-/// Call `render()` and return widget JSON.
-pub fn render_plugin(plugin_id: &str) -> Result<String, String> {
+/// Call `render()` and return a [`PluginResponse`] (may be a debugger pause).
+pub fn render_plugin(plugin_id: &str) -> Result<PluginResponse, String> {
     let plugin_id = plugin_id.to_string();
     call_protected(plugin_id.clone(), "render", move || {
         let _op = PluginOpGuard::enter(&plugin_id, "render");
-        with_session(&plugin_id, |lua| call_render(&plugin_id, lua))
+        with_session(&plugin_id, |lua| match call_render(&plugin_id, lua)? {
+            RenderOutcome::Done(widget_json) => Ok(PluginResponse {
+                widget_json,
+                provide_results: vec![],
+                debug_pause_json: None,
+            }),
+            RenderOutcome::Paused => Ok(PluginResponse {
+                widget_json: String::new(),
+                provide_results: vec![],
+                debug_pause_json: Some(debug_pause_json(&plugin_id).unwrap_or_else(|| "{}".into())),
+            }),
+        })
     })
+}
+
+/// Resume a parked debugger entrypoint. JSON:
+/// `{ "status": "paused", "pause": ... }` or
+/// `{ "status": "finished", "response": { widgetJson, provideResults } }`.
+#[cfg(feature = "debug-runtime")]
+pub fn debug_continue_round(plugin_id: &str) -> Result<String, String> {
+    finish_debug_resume(plugin_id, crate::debug::continue_execution(plugin_id)?)
+}
+
+/// Single-step then possibly pause again. Same JSON shape as [`debug_continue_round`].
+#[cfg(feature = "debug-runtime")]
+pub fn debug_step_into_round(plugin_id: &str) -> Result<String, String> {
+    finish_debug_resume(plugin_id, crate::debug::step_into(plugin_id)?)
+}
+
+/// Async-friendly render: if the debugger parks, wait until continue finishes the round.
+#[cfg(feature = "debug-runtime")]
+pub fn render_plugin_await_debug(plugin_id: &str) -> Result<PluginResponse, String> {
+    let rx = crate::debug::prepare_waiter(plugin_id);
+    let first = render_plugin(plugin_id)?;
+    if first.debug_pause_json.is_none() {
+        crate::debug::cancel_waiter(plugin_id);
+        return Ok(first);
+    }
+    match rx.recv() {
+        Ok(Ok(json)) => parse_plugin_response_json(&json),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err(plugin_err(
+            plugin_id,
+            "render",
+            "debug waiter closed before continue finished",
+        )),
+    }
+}
+
+#[cfg(feature = "debug-runtime")]
+fn parse_plugin_response_json(json: &str) -> Result<PluginResponse, String> {
+    let v: JsonValue =
+        serde_json::from_str(json).map_err(|e| format!("invalid debug response JSON: {e}"))?;
+    let widget_json = v
+        .get("widgetJson")
+        .or_else(|| v.get("widget_json"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let provide_results = v
+        .get("provideResults")
+        .or_else(|| v.get("provide_results"))
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let debug_pause_json = v
+        .get("debugPauseJson")
+        .or_else(|| v.get("debug_pause_json"))
+        .and_then(|x| {
+            if x.is_null() {
+                None
+            } else {
+                Some(x.to_string())
+            }
+        });
+    Ok(PluginResponse {
+        widget_json,
+        provide_results,
+        debug_pause_json,
+    })
+}
+
+#[cfg(feature = "debug-runtime")]
+fn response_to_json(resp: &PluginResponse) -> String {
+    serde_json::json!({
+        "widgetJson": resp.widget_json,
+        "provideResults": resp.provide_results,
+        "debugPauseJson": resp.debug_pause_json,
+    })
+    .to_string()
+}
+
+#[cfg(feature = "debug-runtime")]
+fn finish_debug_resume(
+    plugin_id: &str,
+    result: crate::debug::ContinueResult,
+) -> Result<String, String> {
+    use crate::debug::{ContinueResult, PauseKind};
+    match result {
+        ContinueResult::Paused(info) => {
+            if let Ok(json) = serde_json::to_string(&info) {
+                crate::debug::notify_pause(plugin_id, &json);
+            }
+            let pause = serde_json::to_value(&info).unwrap_or(JsonValue::Object(Default::default()));
+            Ok(serde_json::json!({
+                "status": "paused",
+                "pause": pause,
+            })
+            .to_string())
+        }
+        ContinueResult::Finished {
+            value,
+            kind: PauseKind::Render,
+        } => {
+            let resp = with_session(plugin_id, |lua| {
+                let widget_json = match value_to_widget_json(value) {
+                    Ok(j) => j,
+                    Err(e) => {
+                        let _ = crate::actions::discard_frame(lua);
+                        return Err(plugin_err(plugin_id, "render", e));
+                    }
+                };
+                crate::actions::commit_frame(lua)
+                    .map_err(|e| plugin_err(plugin_id, "render", e))?;
+                Ok(PluginResponse {
+                    widget_json,
+                    provide_results: vec![],
+                    debug_pause_json: None,
+                })
+            })?;
+            let out = serde_json::json!({
+                "status": "finished",
+                "response": {
+                    "widgetJson": resp.widget_json,
+                    "provideResults": resp.provide_results,
+                },
+            })
+            .to_string();
+            crate::debug::complete_waiter(plugin_id, Ok(response_to_json(&resp)));
+            Ok(out)
+        }
+        ContinueResult::Finished {
+            value,
+            kind: PauseKind::Event,
+        } => {
+            let intents = value_to_intents_json(value)
+                .map_err(|e| plugin_err(plugin_id, "on_event", e))?;
+            if let Some(pause) = extract_debug_pause(&intents) {
+                crate::debug::notify_pause(plugin_id, &pause);
+                return Ok(serde_json::json!({
+                    "status": "paused",
+                    "pause": serde_json::from_str::<JsonValue>(&pause).unwrap_or(JsonValue::Null),
+                })
+                .to_string());
+            }
+            let resp = drain_host_and_render(plugin_id, &intents)?;
+            if let Some(ref pause) = resp.debug_pause_json {
+                // Nested render parked — keep waiter open for the next continue.
+                crate::debug::notify_pause(plugin_id, pause);
+                return Ok(serde_json::json!({
+                    "status": "paused",
+                    "pause": serde_json::from_str::<JsonValue>(pause).unwrap_or(JsonValue::Null),
+                })
+                .to_string());
+            }
+            let out = serde_json::json!({
+                "status": "finished",
+                "response": {
+                    "widgetJson": resp.widget_json,
+                    "provideResults": resp.provide_results,
+                },
+            })
+            .to_string();
+            crate::debug::complete_waiter(plugin_id, Ok(response_to_json(&resp)));
+            Ok(out)
+        }
+    }
 }
 
 /// Deliver a UI event JSON object to `on_event` (or a reserved `action`), drain
@@ -477,12 +676,13 @@ fn drain_host_and_render(
         pending = next_pending;
     }
 
-    let widget_json = render_plugin(plugin_id)?;
-    Ok(PluginResponse {
-        widget_json,
-        provide_results,
-        debug_pause_json: None,
-    })
+    let mut resp = render_plugin(plugin_id)?;
+    if !provide_results.is_empty() {
+        let mut merged = provide_results;
+        merged.append(&mut resp.provide_results);
+        resp.provide_results = merged;
+    }
+    Ok(resp)
 }
 
 fn debug_pause_json(plugin_id: &str) -> Option<String> {
@@ -533,7 +733,12 @@ fn with_session<T>(
     f(&lua)
 }
 
-fn call_render(plugin_id: &str, lua: &Lua) -> Result<String, String> {
+enum RenderOutcome {
+    Done(String),
+    Paused,
+}
+
+fn call_render(plugin_id: &str, lua: &Lua) -> Result<RenderOutcome, String> {
     crate::actions::begin_frame(lua)
         .map_err(|e| plugin_err(plugin_id, "render", e))?;
 
@@ -549,15 +754,14 @@ fn call_render(plugin_id: &str, lua: &Lua) -> Result<String, String> {
         }
     };
 
+    #[cfg(feature = "debug-runtime")]
+    crate::debug::set_pause_kind(plugin_id, crate::debug::PauseKind::Render);
+
     let result = match crate::invoke::invoke_function(lua, plugin_id, render, ()) {
         Ok(crate::invoke::InvokeOutcome::Done(v)) => v,
         Ok(crate::invoke::InvokeOutcome::Paused) => {
-            crate::actions::discard_frame(lua);
-            return Err(plugin_err(
-                plugin_id,
-                "render",
-                "debugger paused during render",
-            ));
+            // Keep staging frame open until continue finishes or detach.
+            return Ok(RenderOutcome::Paused);
         }
         Err(e) => {
             crate::actions::discard_frame(lua);
@@ -575,7 +779,7 @@ fn call_render(plugin_id: &str, lua: &Lua) -> Result<String, String> {
 
     crate::actions::commit_frame(lua)
         .map_err(|e| plugin_err(plugin_id, "render", e))?;
-    Ok(widget_json)
+    Ok(RenderOutcome::Done(widget_json))
 }
 
 fn call_flush_state(plugin_id: &str, lua: &Lua, fields_json: &str) -> Result<(), String> {
@@ -611,6 +815,9 @@ fn call_handler(
     })?;
     let lua_payload =
         json_to_lua(lua, &payload).map_err(|e| plugin_err(plugin_id, name, e))?;
+
+    #[cfg(feature = "debug-runtime")]
+    crate::debug::set_pause_kind(plugin_id, crate::debug::PauseKind::Event);
 
     match crate::invoke::invoke_function(lua, plugin_id, handler, lua_payload)
         .map_err(|e| plugin_err(plugin_id, name, e))?
@@ -686,7 +893,11 @@ mod tests {
         )
         .expect("start");
         let first = render_plugin(id).expect("render");
-        assert!(first.contains("\"text\":\"0\""), "{first}");
+        assert!(
+            first.widget_json.contains("\"text\":\"0\""),
+            "{}",
+            first.widget_json
+        );
 
         let resp = plugin_on_event(id, r#"{"type":"action","id":"a1"}"#, None)
             .expect("action event");

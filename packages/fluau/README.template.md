@@ -13,7 +13,7 @@ Full monorepo docs (example walkthrough, architecture): see the
 
 ```yaml
 dependencies:
-  fluau: ^0.1.22
+  fluau: ^0.1.23
 ```
 
 Also depend on the Rust crate [`fluau`](https://crates.io/crates/fluau)
@@ -39,9 +39,11 @@ package does **not** ship default widgets. See
 [fluau.yaml](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/FLUAU_YAML.md),
 [UI catalog](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/UI_CATALOG.md),
 [plugin permissions](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/PLUGIN_PERMISSIONS.md)
-(`Fluau` / HostAPI labels), and
+(`Fluau` / HostAPI labels),
 [plugin strings](https://github.com/c4rl2s0n/fluau/blob/main/docs/plugin/STRINGS.md)
-(ARB → Lua `strings`). After upgrading: `dart run fluau:bootstrap` (rewrites
+(ARB → Lua `strings`), and
+[plugin debugger](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/DEBUGGER.md)
+(`debug-runtime`). After upgrading: `dart run fluau:bootstrap` (rewrites
 `fluau_bridge.g.dart`, migrates the Rust FRB façade), then
 `flutter_rust_bridge_codegen generate`.
 

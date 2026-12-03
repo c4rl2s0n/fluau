@@ -2,13 +2,13 @@
 //!
 //! - `#[derive(HostType)]` — serde↔Lua table conversions
 //! - `#[derive(HostUserData)]` — marker (methods via `#[host_userdata]`)
-//! - `#[host_module(id = "...")]` on traits — strips `#[lua]`, generates `install_into` + `api_entry`
+//! - `#[host_module(id = "...")]` on traits — strips `#[lua]`, generates gated `api_entry`
 //! - `#[host_userdata]` on inherent impls — generates `mlua::UserData`
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{
-    parse_macro_input, parse_quote, Attribute, FnArg, Ident, ImplItem, ItemImpl, ItemTrait,
+    parse_macro_input, Attribute, FnArg, Ident, ImplItem, ItemImpl, ItemTrait,
     LitStr, Pat, ReturnType, TraitItem, Type,
 };
 
@@ -49,7 +49,7 @@ pub fn derive_host_userdata(input: TokenStream) -> TokenStream {
     quote! {}.into()
 }
 
-/// Annotate a host module trait. Generates `install_into` and `api_entry`.
+/// Annotate a host module trait. Generates a PermissionGate-guarded `api_entry`.
 ///
 /// ```ignore
 /// #[host_module(id = "db", summary = "…")]
@@ -78,7 +78,8 @@ pub fn host_module(attr: TokenStream, item: TokenStream) -> TokenStream {
         let lua_name = take_lua_name(&mut method.attrs)
             .unwrap_or_else(|| method.sig.ident.to_string());
         let rust_name = &method.sig.ident;
-        let binding = generate_trait_method_binding(&lua_name, rust_name, &method.sig);
+        let binding =
+            generate_trait_method_binding(&trait_name, &id, &lua_name, rust_name, &method.sig);
         install_bindings.push(binding);
     }
 
@@ -119,27 +120,8 @@ pub fn host_module(attr: TokenStream, item: TokenStream) -> TokenStream {
         }
     });
 
-    let install_fn: TraitItem = parse_quote! {
-        /// Install this module under `host.<id>` (dotted ids nest with get-or-create).
-        fn install_into(
-            root: &::fluau::mlua::Table,
-            host: Self,
-            lua: &::fluau::mlua::Lua,
-        ) -> ::fluau::mlua::Result<()>
-        where
-            Self: ::std::clone::Clone + ::std::marker::Send + ::std::marker::Sync + 'static,
-        {
-            let __mod = lua.create_table()?;
-            #(#install_bindings)*
-            let mut __cur = root.clone();
-            #(#walk_parents)*
-            __cur.set(#last, __mod)?;
-            Ok(())
-        }
-    };
-    trait_item.items.push(install_fn);
-
-    // Free fn (not a trait method): `HostDb::api_entry()` needs UFCS; `host_db_api_entry()` does not.
+    // Free fn (not a trait method): install lives here so `Host` is concrete and
+    // every Lua binding can `PermissionGate::require` before the trait method.
     let entry_fn_name = format_ident!("{}_api_entry", to_snake_case(&trait_name.to_string()));
 
     TokenStream::from(quote! {
@@ -151,13 +133,22 @@ pub fn host_module(attr: TokenStream, item: TokenStream) -> TokenStream {
         pub const #summary_const: &str = #summary;
 
         /// Build a [`::fluau::HostApiEntry`] for [`#trait_name`] (chain `.intent` / `.constraint` / …).
+        ///
+        /// Framework entry gate: every Lua binding calls
+        /// [`PermissionGate::require`](::fluau::PermissionGate::require) for this
+        /// module id before the trait method runs.
         pub fn #entry_fn_name() -> ::fluau::HostApiEntry {
             fn install(
                 root: &::fluau::mlua::Table,
                 host: ::fluau::Host,
                 lua: &::fluau::mlua::Lua,
             ) -> ::fluau::mlua::Result<()> {
-                <::fluau::Host as #trait_name>::install_into(root, host, lua)
+                let __mod = lua.create_table()?;
+                #(#install_bindings)*
+                let mut __cur = root.clone();
+                #(#walk_parents)*
+                __cur.set(#last, __mod)?;
+                Ok(())
             }
             ::fluau::HostApiEntry::new(#id_const, #summary_const, install)
         }
@@ -270,19 +261,37 @@ fn take_lua_name(attrs: &mut Vec<Attribute>) -> Option<String> {
 }
 
 fn generate_trait_method_binding(
+    trait_name: &Ident,
+    module_id: &str,
     lua_name: &str,
     rust_name: &Ident,
     sig: &syn::Signature,
 ) -> proc_macro2::TokenStream {
     let args = non_self_args(sig);
     let ret_wrap = wrap_return(&sig.output, quote! { __ret });
+    let gate = quote! {
+        ::fluau::PermissionGate::require(__host.plugin_id.as_ref(), #module_id)
+            .map_err(::fluau::mlua::Error::runtime)?;
+    };
+    let call = if args.is_empty() {
+        quote! { <::fluau::Host as #trait_name>::#rust_name(&__host) }
+    } else if args.len() == 1 {
+        quote! { <::fluau::Host as #trait_name>::#rust_name(&__host, __arg) }
+    } else {
+        let idents: Vec<Ident> = (0..args.len())
+            .map(|i| format_ident!("__a{i}"))
+            .collect();
+        quote! { <::fluau::Host as #trait_name>::#rust_name(&__host, #(#idents),*) }
+    };
 
     if args.is_empty() {
         quote! {
             {
                 let __host = host.clone();
+                // Param must be named `lua` — wrap_return uses it for IntoLua.
                 __mod.set(#lua_name, lua.create_function(move |lua, ()| {
-                    let __ret = __host.#rust_name();
+                    #gate
+                    let __ret = #call;
                     #ret_wrap
                 })?)?;
             }
@@ -294,7 +303,8 @@ fn generate_trait_method_binding(
             {
                 let __host = host.clone();
                 __mod.set(#lua_name, lua.create_function(move |lua, __arg: #ty| {
-                    let __ret = __host.#rust_name(__arg);
+                    #gate
+                    let __ret = #call;
                     #ret_wrap
                 })?)?;
             }
@@ -310,7 +320,8 @@ fn generate_trait_method_binding(
             {
                 let __host = host.clone();
                 __mod.set(#lua_name, lua.create_function(move |lua, #tuple_pat: #tuple_ty| {
-                    let __ret = __host.#rust_name(#(#idents),*);
+                    #gate
+                    let __ret = #call;
                     #ret_wrap
                 })?)?;
             }

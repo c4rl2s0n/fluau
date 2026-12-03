@@ -53,12 +53,25 @@ pub(crate) fn unregister_vm(lua: &Lua) {
     };
 }
 
-pub(crate) fn set_single_step(lua: &Lua, enabled: bool) -> Result<(), String> {
+/// Toggle Luau `singlestep` on a specific coroutine thread.
+///
+/// Luau stores the flag per-`lua_State`; entrypoints run on a Thread created in
+/// [`super::invoke`], so enabling it only on the host main state has no effect.
+pub(crate) fn set_single_step_thread(
+    lua: &Lua,
+    thread: &mlua::Thread,
+    enabled: bool,
+) -> Result<(), String> {
     unsafe {
-        lua.exec_raw::<()>((), |state| {
-            ffi::lua_singlestep(state, if enabled { 1 } else { 0 });
+        lua.exec_raw::<()>(thread.clone(), |state| {
+            let co = ffi::lua_tothread(state, -1);
+            if !co.is_null() {
+                ffi::lua_singlestep(co, if enabled { 1 } else { 0 });
+            }
+            // Leave zero results for `FromLuaMulti` `()`.
+            ffi::lua_pop(state, 1);
         })
-        .map_err(|e| format!("singlestep: {e}"))
+        .map_err(|e| format!("singlestep thread: {e}"))
     }
 }
 
@@ -112,8 +125,19 @@ unsafe fn handle_pause(
         return;
     };
 
-    // Skip if controller asked to ignore the next break (resume past same line).
+    // Skip if controller asked to ignore the next break (resume past same BP).
     if controller::should_skip_break(&plugin_id) {
+        return;
+    }
+
+    let line = if !ar.is_null() {
+        (*ar).currentline
+    } else {
+        -1
+    };
+    // Instruction-level debugstep often stays on the same source line; keep
+    // running until the line advances so Step matches user expectations.
+    if reason == PauseReason::Step && controller::should_ignore_step_line(&plugin_id, line) {
         return;
     }
 
@@ -133,60 +157,75 @@ unsafe fn snapshot_pause(
     let depth = ffi::lua_stackdepth(state);
     for level in 0..depth.min(32) {
         let mut info: ffi::lua_Debug = std::mem::zeroed();
+        // "nslf" — name, source, line, push function (Luau requires lowercase `s`).
         if ffi::lua_getinfo(state, level, cstr_what(), &mut info) == 0 {
             break;
         }
         let source = cstr(info.source).unwrap_or_default();
         let name = cstr(info.name).unwrap_or_else(|| "?".into());
         let what = cstr(info.what).unwrap_or_default();
+        let line = if level == 0 && !ar.is_null() {
+            (*ar).currentline
+        } else {
+            info.currentline
+        };
+
         let mut locals = Vec::new();
-        if level == 0 {
-            // Prefer ar for current line when provided.
-            let line = if !ar.is_null() {
-                (*ar).currentline
-            } else {
-                info.currentline
-            };
-            let _ = line;
-            let mut n = 1;
-            loop {
-                let name_ptr = ffi::lua_getlocal(state, level, n);
-                if name_ptr.is_null() {
-                    break;
-                }
-                let lname = cstr(name_ptr).unwrap_or_else(|| format!("[{n}]"));
-                let val = pop_local_json(state);
+        let mut seen = std::collections::HashSet::<String>::new();
+
+        let mut n = 1;
+        loop {
+            let name_ptr = ffi::lua_getlocal(state, level, n);
+            if name_ptr.is_null() {
+                break;
+            }
+            let lname = cstr(name_ptr).unwrap_or_else(|| format!("[{n}]"));
+            let val = pop_local_json(state);
+            if is_inspectable_name(&lname) && seen.insert(lname.clone()) {
                 locals.push(controller::LocalBinding {
                     name: lname,
                     value: val,
+                    kind: "local".into(),
                 });
-                n += 1;
             }
-            frames.push(controller::StackFrame {
-                level: level as u32,
-                name,
-                source,
-                what,
-                line: if !ar.is_null() {
-                    (*ar).currentline
-                } else {
-                    info.currentline
-                },
-                locals,
-            });
-        } else {
-            frames.push(controller::StackFrame {
-                level: level as u32,
-                name,
-                source,
-                what,
-                line: info.currentline,
-                locals: Vec::new(),
-            });
+            n += 1;
         }
+
+        // Function for this frame was pushed by getinfo 'f'; top of stack.
+        let mut u = 1;
+        loop {
+            let name_ptr = ffi::lua_getupvalue(state, -1, u);
+            if name_ptr.is_null() {
+                break;
+            }
+            let uname = cstr(name_ptr).unwrap_or_else(|| format!("[up{u}]"));
+            let val = pop_local_json(state);
+            if is_inspectable_name(&uname) && seen.insert(uname.clone()) {
+                locals.push(controller::LocalBinding {
+                    name: uname,
+                    value: val,
+                    kind: "upvalue".into(),
+                });
+            }
+            u += 1;
+        }
+        ffi::lua_pop(state, 1); // pop function from getinfo 'f'
+
+        frames.push(controller::StackFrame {
+            level: level as u32,
+            name,
+            source,
+            what,
+            line,
+            locals,
+        });
     }
 
     controller::PauseSnapshot { reason, frames }
+}
+
+fn is_inspectable_name(name: &str) -> bool {
+    !name.is_empty() && name != "(*temporary)"
 }
 
 unsafe fn pop_local_json(state: *mut ffi::lua_State) -> serde_json::Value {
@@ -235,6 +274,6 @@ unsafe fn cstr(ptr: *const c_char) -> Option<String> {
 }
 
 fn cstr_what() -> *const c_char {
-    // "nSl" — name, source, line
-    b"nSl\0".as_ptr() as *const c_char
+    // Luau: n=name, s=source, l=line, f=push function (capital S is ignored).
+    b"nslf\0".as_ptr() as *const c_char
 }

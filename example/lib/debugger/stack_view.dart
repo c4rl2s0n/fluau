@@ -1,17 +1,18 @@
+import 'package:fluau/debug.dart';
 import 'package:flutter/material.dart';
 
-import 'debug_controller.dart';
-
-/// Simple call-stack list bound to a [FluauDebugController].
-class FluauDebugStackView extends StatelessWidget {
-  const FluauDebugStackView({
+/// Call-stack list bound to a [FluauDebugController].
+class DebugStackView extends StatelessWidget {
+  const DebugStackView({
     super.key,
     required this.controller,
     this.onFrameSelected,
+    this.selectedLevel,
   });
 
   final FluauDebugController controller;
   final ValueChanged<int>? onFrameSelected;
+  final int? selectedLevel;
 
   @override
   Widget build(BuildContext context) {
@@ -31,8 +32,10 @@ class FluauDebugStackView extends StatelessWidget {
             final level = frame['level'] is int
                 ? frame['level'] as int
                 : int.tryParse('${frame['level']}') ?? index;
+            final selected = selectedLevel == level;
             return ListTile(
               dense: true,
+              selected: selected,
               title: Text('$name  ($source:$line)'),
               subtitle: Text('frame $level'),
               onTap: onFrameSelected == null

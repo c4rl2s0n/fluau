@@ -4,7 +4,6 @@ use fluau::host_module;
 
 use super::db;
 use fluau::Host;
-use fluau::PermissionGate;
 
 #[host_module(
     id = "db",
@@ -20,12 +19,10 @@ pub trait HostDb {
 
 impl HostDb for Host {
     fn get(&self, key: String) -> Option<String> {
-        PermissionGate::require(&self.plugin_id, "db").ok()?;
         db::get(&self.plugin_id, &key).ok().flatten()
     }
 
     fn set(&self, key: String, value: String) -> Result<(), String> {
-        PermissionGate::require(&self.plugin_id, "db")?;
         db::set(&self.plugin_id, &key, &value)
     }
 }

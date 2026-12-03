@@ -14,6 +14,8 @@ Future<void> main() async {
   await RustLib.init();
   LuaPluginBridge.bind(FrbLuaPluginBridge());
 
+  print("Hola Mundo");
+
   final grantsPath =
       '${Directory.systemTemp.path}${Platform.pathSeparator}luatest_plugin_grants.json';
   permissions = PluginPermissionController(

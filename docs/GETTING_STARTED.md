@@ -33,7 +33,9 @@ Run the **Counter** plugin, review the permission sheet, and interact with the
 plugin UI. Permission decisions in the example persist via
 `JsonFilePluginGrantStore` under the system temp directory. The counter plugin
 ships ARB under `strings/` and uses the Lua `strings` global — see
-[plugin/STRINGS.md](plugin/STRINGS.md).
+[plugin/STRINGS.md](plugin/STRINGS.md). Open the **Plugin debugger** screen to
+try breakpoints / step / locals (requires `debug-runtime`) — see
+[host/DEBUGGER.md](host/DEBUGGER.md).
 <!-- fluau:include-end id="try-example" -->
 
 Stamped FRB/Dart glue: after upgrading fluau, run `dart run fluau:bootstrap`
@@ -97,6 +99,7 @@ Details: [host/INTEGRATION.md](host/INTEGRATION.md). Full config guide:
 | `fluau.yaml` / bootstrap | [host/FLUAU_YAML.md](host/FLUAU_YAML.md) |
 | Host APIs | [host/EXTEND_HOST_API.md](host/EXTEND_HOST_API.md) |
 | Plugin permissions (host) | [host/PLUGIN_PERMISSIONS.md](host/PLUGIN_PERMISSIONS.md) |
+| Plugin debugger | [host/DEBUGGER.md](host/DEBUGGER.md) |
 | Plugin ARB / `strings` | [plugin/STRINGS.md](plugin/STRINGS.md) |
 | Capabilities | [capabilities/OVERVIEW.md](capabilities/OVERVIEW.md) |
 | When to regenerate | [codegen/WHEN_TO_RUN.md](codegen/WHEN_TO_RUN.md) |

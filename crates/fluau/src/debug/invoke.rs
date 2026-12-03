@@ -45,7 +45,7 @@ pub(crate) fn resume_entrypoint(
 #[allow(dead_code)]
 pub(crate) fn continue_result_to_outcome(result: ContinueResult) -> InvokeOutcome {
     match result {
-        ContinueResult::Finished(v) => InvokeOutcome::Done(v),
+        ContinueResult::Finished { value, .. } => InvokeOutcome::Done(value),
         ContinueResult::Paused(_) => InvokeOutcome::Paused,
     }
 }

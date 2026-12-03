@@ -72,17 +72,18 @@ class _PluginGrantSheetState extends State<PluginGrantSheet> {
     };
   }
 
+  static const Color _ink = Color(0xFF1A1A1A);
+  static const Color _inkMuted = Color(0xA61A1A1A); // ~65% alpha
+
   @override
   Widget build(BuildContext context) {
     final s = Fluau.stringsOf(context);
     final host = widget.manifest.permissions.host;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    final textColor = DefaultTextStyle.of(context).style.color ??
-        const Color(0xFF1A1A1A);
 
     return DefaultTextStyle(
-      style: TextStyle(
-        color: textColor,
+      style: const TextStyle(
+        color: _ink,
         fontSize: 14,
         decoration: TextDecoration.none,
       ),
@@ -122,63 +123,81 @@ class _PluginGrantSheetState extends State<PluginGrantSheet> {
                 Text(
                   s.allowPluginTitle(widget.manifest.name),
                   style: const TextStyle(
+                    color: _ink,
                     fontSize: 20,
                     fontWeight: FontWeight.w600,
+                    decoration: TextDecoration.none,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${s.versionLine(widget.manifest.version)} ${s.requiredApisHint}',
-                  style: TextStyle(
+                  host.isEmpty
+                      ? s.versionLine(widget.manifest.version)
+                      : '${s.versionLine(widget.manifest.version)} ${s.requiredApisHint}',
+                  style: const TextStyle(
+                    color: _inkMuted,
                     fontSize: 12,
-color: textColor.withValues(alpha: 0.65),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: host.length,
-                    separatorBuilder: (_, _) => Container(
-                      height: 1,
-                      color: const Color(0xFFE0E0E4),
-                    ),
-                    itemBuilder: (context, index) {
-                      final req = host[index];
-                      final info = _info[req.id];
-                      final domains = _domains(req.constraints);
-                      final selected = _selected.contains(req.id);
-                      final title = s.hostApiTitle(req.id, info?.summary);
-                      return _GrantRow(
-                        title: title,
-                        badge: req.isRequired
-                            ? s.requiredLabel
-                            : s.optionalLabel,
-                        subtitle: [
-                          '${s.apiPrefix}${req.id}',
-                          if (domains.isNotEmpty)
-                            '${s.domainsPrefix}${domains.join(', ')}',
-                          ...req.constraints.entries
-                              .where((e) => e.key != 'domains')
-                              .map((e) => '${e.key}: ${e.value}'),
-                        ].join('\n'),
-                        selected: selected,
-                        enabled: !req.isRequired,
-                        onChanged: req.isRequired
-                            ? null
-                            : (v) {
-                                setState(() {
-                                  if (v) {
-                                    _selected.add(req.id);
-                                  } else {
-                                    _selected.remove(req.id);
-                                  }
-                                });
-                              },
-                      );
-                    },
+                    decoration: TextDecoration.none,
                   ),
                 ),
+                const SizedBox(height: 12),
+                if (host.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      s.noHostApisMessage,
+                      style: const TextStyle(
+                        color: _inkMuted,
+                        fontSize: 14,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: host.length,
+                      separatorBuilder: (_, _) => Container(
+                        height: 1,
+                        color: const Color(0xFFE0E0E4),
+                      ),
+                      itemBuilder: (context, index) {
+                        final req = host[index];
+                        final info = _info[req.id];
+                        final domains = _domains(req.constraints);
+                        final selected = _selected.contains(req.id);
+                        final title = s.hostApiTitle(req.id, info?.summary);
+                        return _GrantRow(
+                          title: title,
+                          badge: req.isRequired
+                              ? s.requiredLabel
+                              : s.optionalLabel,
+                          subtitle: [
+                            '${s.apiPrefix}${req.id}',
+                            if (domains.isNotEmpty)
+                              '${s.domainsPrefix}${domains.join(', ')}',
+                            ...req.constraints.entries
+                                .where((e) => e.key != 'domains')
+                                .map((e) => '${e.key}: ${e.value}'),
+                          ].join('\n'),
+                          selected: selected,
+                          enabled: !req.isRequired,
+                          onChanged: req.isRequired
+                              ? null
+                              : (v) {
+                                  setState(() {
+                                    if (v) {
+                                      _selected.add(req.id);
+                                    } else {
+                                      _selected.remove(req.id);
+                                    }
+                                  });
+                                },
+                        );
+                      },
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 Row(
                   children: [
@@ -246,8 +265,6 @@ class _GrantRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textColor = DefaultTextStyle.of(context).style.color ??
-        const Color(0xFF1A1A1A);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
@@ -263,8 +280,10 @@ class _GrantRow extends StatelessWidget {
                       child: Text(
                         title,
                         style: const TextStyle(
+                          color: _PluginGrantSheetState._ink,
                           fontSize: 15,
                           fontWeight: FontWeight.w500,
+                          decoration: TextDecoration.none,
                         ),
                       ),
                     ),
@@ -280,9 +299,10 @@ class _GrantRow extends StatelessWidget {
                       ),
                       child: Text(
                         badge,
-                        style: TextStyle(
+                        style: const TextStyle(
+                          color: Color(0xBF1A1A1A),
                           fontSize: 11,
-                          color: textColor.withValues(alpha: 0.75),
+                          decoration: TextDecoration.none,
                         ),
                       ),
                     ),
@@ -291,10 +311,11 @@ class _GrantRow extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: TextStyle(
+                  style: const TextStyle(
+                    color: _PluginGrantSheetState._inkMuted,
                     fontSize: 12,
                     height: 1.35,
-                    color: textColor.withValues(alpha: 0.65),
+                    decoration: TextDecoration.none,
                   ),
                 ),
               ],

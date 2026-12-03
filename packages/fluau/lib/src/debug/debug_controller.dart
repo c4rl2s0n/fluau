@@ -1,15 +1,19 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../bridge.dart';
+import '../dto.dart';
 
 /// Host-facing debugger controller for one plugin session.
 class FluauDebugController extends ChangeNotifier {
   FluauDebugController({
     required this.pluginId,
     LuaPluginBridge? bridge,
-  }) : _bridge = bridge ?? LuaPluginBridge.instance;
+  }) : _bridge = bridge ?? LuaPluginBridge.instance {
+    _listenPauseEvents();
+  }
 
   final String pluginId;
   final LuaPluginBridge _bridge;
@@ -21,11 +25,77 @@ class FluauDebugController extends ChangeNotifier {
   List<Map<String, dynamic>> frames = const [];
   List<Map<String, dynamic>> locals = const [];
 
+  /// Cached registered sources: chunk name (`@id` / `@mod`) → text.
+  Map<String, String> sources = const {};
+
+  /// Breakpoints tracked on the Dart side for UI gutters: chunk → lines.
+  final Map<String, Set<int>> breakpoints = {};
+
+  /// Finished round from continue/step (apply via [PluginHostController.applyResponse]).
+  PluginResponseDto? finishedResponse;
+
+  StreamSubscription<String>? _pauseSub;
+
+  void _listenPauseEvents() {
+    try {
+      _pauseSub = _bridge.debugPauseEvents().listen(
+        _onPauseEvent,
+        onError: (Object e) {
+          error = e.toString();
+          notifyListeners();
+        },
+      );
+    } catch (_) {
+      // Host without stream support — in-band pause still works.
+    }
+  }
+
+  void _onPauseEvent(String raw) {
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      if (decoded['pluginId']?.toString() != pluginId) return;
+      final pause = decoded['pause'];
+      applyPauseJson(pause == null ? '{}' : jsonEncode(pause));
+    } catch (e) {
+      error = e.toString();
+      notifyListeners();
+    }
+  }
+
+  /// Load / refresh main + module source text from the registry.
+  Future<void> loadSources() async {
+    error = null;
+    try {
+      final raw = _bridge.getPluginSources(pluginId);
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final next = <String, String>{};
+      final main = decoded['main']?.toString();
+      if (main != null) {
+        next['@$pluginId'] = main;
+      }
+      final modules = decoded['modules'];
+      if (modules is Map) {
+        for (final e in modules.entries) {
+          next['@${e.key}'] = e.value.toString();
+        }
+      }
+      sources = next;
+      notifyListeners();
+    } catch (e) {
+      error = e.toString();
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   Future<void> attach() async {
     error = null;
     try {
       _bridge.debugAttach(pluginId);
       attached = true;
+      if (sources.isEmpty) {
+        await loadSources();
+      }
       notifyListeners();
     } catch (e) {
       error = e.toString();
@@ -43,6 +113,8 @@ class FluauDebugController extends ChangeNotifier {
       pauseJson = null;
       frames = const [];
       locals = const [];
+      breakpoints.clear();
+      finishedResponse = null;
       notifyListeners();
     } catch (e) {
       error = e.toString();
@@ -52,15 +124,25 @@ class FluauDebugController extends ChangeNotifier {
   }
 
   int setBreakpoint(String source, int line) {
-    return _bridge.debugSetBreakpoint(pluginId, source, line);
+    final placed = _bridge.debugSetBreakpoint(pluginId, source, line);
+    breakpoints.putIfAbsent(source, () => <int>{}).add(placed);
+    notifyListeners();
+    return placed;
   }
 
   void clearBreakpoint(String source, int line) {
     _bridge.debugClearBreakpoint(pluginId, source, line);
+    breakpoints[source]?.remove(line);
+    notifyListeners();
   }
 
-  /// Apply a pause payload from [PluginResponseDto.debugPauseJson] or continue/step.
+  bool hasBreakpoint(String source, int line) {
+    return breakpoints[source]?.contains(line) ?? false;
+  }
+
+  /// Apply a pause payload from [PluginResponseDto.debugPauseJson] or the pause stream.
   void applyPauseJson(String? json) {
+    finishedResponse = null;
     pauseJson = json;
     paused = json != null && json.trim().isNotEmpty;
     if (!paused) {
@@ -124,14 +206,34 @@ class FluauDebugController extends ChangeNotifier {
     return raw;
   }
 
+  /// Rust-first render that waits through pauses; returns the finished round.
+  Future<PluginResponseDto> runRenderAwaitDebug() {
+    return _bridge.renderPluginAwaitDebug(pluginId);
+  }
+
   void _applyContinueResult(String raw) {
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       final status = decoded['status']?.toString();
       if (status == 'paused') {
+        finishedResponse = null;
         final pause = decoded['pause'];
         applyPauseJson(pause == null ? '{}' : jsonEncode(pause));
       } else {
+        final response = decoded['response'];
+        if (response is Map) {
+          final map = Map<String, dynamic>.from(response);
+          finishedResponse = PluginResponseDto(
+            widgetJson: map['widgetJson']?.toString() ?? '',
+            provideResults: (map['provideResults'] is List)
+                ? (map['provideResults'] as List)
+                    .map((e) => e.toString())
+                    .toList()
+                : const [],
+          );
+        } else {
+          finishedResponse = null;
+        }
         paused = false;
         pauseJson = null;
         frames = const [];
@@ -142,5 +244,12 @@ class FluauDebugController extends ChangeNotifier {
       error = e.toString();
       notifyListeners();
     }
+  }
+
+  @override
+  void dispose() {
+    _pauseSub?.cancel();
+    _pauseSub = null;
+    super.dispose();
   }
 }

@@ -54,7 +54,17 @@ abstract class LuaPluginBridge {
 
   void stopPlugin(String pluginId);
 
-  String renderPlugin(String pluginId);
+  PluginResponseDto renderPlugin(String pluginId);
+
+  /// Rust-first async render that waits through debugger pauses until finished.
+  Future<PluginResponseDto> renderPluginAwaitDebug(String pluginId) {
+    throw UnsupportedError('renderPluginAwaitDebug not wired in this host bridge');
+  }
+
+  /// Out-of-band pause events: JSON `{ "pluginId", "pause" }`.
+  Stream<String> debugPauseEvents() {
+    throw UnsupportedError('debugPauseEvents not wired in this host bridge');
+  }
 
   Future<PluginResponseDto> pluginOnEvent({
     required String pluginId,
@@ -69,6 +79,13 @@ abstract class LuaPluginBridge {
   });
 
   List<HostApiInfoDto> listHostApiInfo();
+
+  /// JSON `{ "main": "...", "modules": { "name": "..." } }` for debugger source panes.
+  ///
+  /// Default throws so older adapters fail loudly until re-bootstrap / regen.
+  String getPluginSources(String pluginId) {
+    throw UnsupportedError('getPluginSources not wired in this host bridge');
+  }
 
   // --- Optional debugger (hosts without debug-runtime may throw) ---
 

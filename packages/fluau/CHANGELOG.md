@@ -1,3 +1,14 @@
+## 0.1.23
+
+- Optional debugger (`package:fluau/debug.dart`): `FluauDebugController` +
+  `getPluginSources` (UI is host/example-owned).
+- Bridge: `debugAttach` / continue / step / breakpoints / stack / locals;
+  `PluginResponseDto.debugPauseJson` when a round pauses; pause stream +
+  async render-await-debug; finished continue applies via `applyResponse`.
+- Bootstrap template stamps debug FRB façade methods and `debug_pause_json`.
+- Docs: [host/DEBUGGER.md](https://github.com/c4rl2s0n/fluau/blob/main/docs/host/DEBUGGER.md).
+- Align with crates.io `fluau` 0.1.9 (`debug-runtime`).
+
 ## 0.1.22
 
 - Bootstrap console output: explicit per-step outcomes (kept / unchanged /

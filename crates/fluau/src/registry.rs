@@ -439,6 +439,19 @@ pub fn get_modules(plugin_id: &str) -> Result<HashMap<String, String>, String> {
         .ok_or_else(|| format!("plugin not registered: {plugin_id}"))
 }
 
+/// Main script + package modules for debugger source panes.
+///
+/// JSON: `{ "main": "...", "modules": { "name": "..." } }`.
+pub fn get_plugin_sources_json(plugin_id: &str) -> Result<String, String> {
+    let main = get_script(plugin_id)?;
+    let modules = get_modules(plugin_id)?;
+    serde_json::to_string(&serde_json::json!({
+        "main": main,
+        "modules": modules,
+    }))
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

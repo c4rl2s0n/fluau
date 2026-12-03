@@ -32,7 +32,9 @@ Run the **Counter** plugin, review the permission sheet, and interact with the
 plugin UI. Permission decisions in the example persist via
 `JsonFilePluginGrantStore` under the system temp directory. The counter plugin
 ships ARB under `strings/` and uses the Lua `strings` global — see
-[plugin/STRINGS.md](docs/plugin/STRINGS.md).
+[plugin/STRINGS.md](docs/plugin/STRINGS.md). Open the **Plugin debugger** screen to
+try breakpoints / step / locals (requires `debug-runtime`) — see
+[host/DEBUGGER.md](docs/host/DEBUGGER.md).
 
 ## Next steps
 
@@ -57,5 +59,5 @@ ships ARB under `strings/` and uses the Lua `strings` global — see
 | Everyone | [Getting started](docs/GETTING_STARTED.md) |
 | Architecture | [concepts/ARCHITECTURE.md](docs/concepts/ARCHITECTURE.md) |
 | Plugin authors | [plugin/OVERVIEW.md](docs/plugin/OVERVIEW.md), [plugin/PERMISSIONS.md](docs/plugin/PERMISSIONS.md) |
-| Host integrators | [host/INTEGRATION.md](docs/host/INTEGRATION.md), [fluau.yaml](docs/host/FLUAU_YAML.md), [UI catalog](docs/host/UI_CATALOG.md), [Plugin permissions](docs/host/PLUGIN_PERMISSIONS.md) |
+| Host integrators | [host/INTEGRATION.md](docs/host/INTEGRATION.md), [fluau.yaml](docs/host/FLUAU_YAML.md), [UI catalog](docs/host/UI_CATALOG.md), [Plugin permissions](docs/host/PLUGIN_PERMISSIONS.md), [Debugger](docs/host/DEBUGGER.md) |
 | Capabilities / codegen | [capabilities/OVERVIEW.md](docs/capabilities/OVERVIEW.md), [WHEN_TO_RUN](docs/codegen/WHEN_TO_RUN.md) |

@@ -10,7 +10,8 @@ use super::value::LocalValue;
 
 lazy_static::lazy_static! {
     static ref STATE: Mutex<HashMap<String, PluginDebug>> = Mutex::new(HashMap::new());
-    static ref MAIN_CHUNKS: Mutex<HashMap<String, Function>> = Mutex::new(HashMap::new());
+    /// plugin_id → (chunk source name like `@counter` / `@helpers` → Function)
+    static ref CHUNKS: Mutex<HashMap<String, HashMap<String, Function>>> = Mutex::new(HashMap::new());
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,10 +20,20 @@ pub enum PauseReason {
     Step,
 }
 
+/// Which entrypoint parked the VM (affects continue finish handling).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PauseKind {
+    #[default]
+    Event,
+    Render,
+}
+
 #[derive(Clone, Debug)]
 pub struct LocalBinding {
     pub name: String,
     pub value: JsonValue,
+    /// `"local"` or `"upvalue"`.
+    pub kind: String,
 }
 
 #[derive(Clone, Debug)]
@@ -63,24 +74,64 @@ struct PluginDebug {
     attached: bool,
     /// Skip the next break callback (resume past re-hit breakpoint).
     skip_next_break: bool,
-    /// Want single-step after continue.
-    step_requested: bool,
+    /// While stepping, ignore `debugstep` until `currentline` leaves this line.
+    step_from_line: Option<i32>,
     last_pause: Option<PauseSnapshot>,
     /// Yielded entrypoint thread waiting for continue/step.
     paused_thread: Option<Thread>,
     breakpoints: Vec<(String, i32)>,
+    /// Entrypoint that will park / is parked.
+    pause_kind: PauseKind,
 }
 
-pub fn register_main_chunk(plugin_id: &str, chunk: Function) {
-    if let Ok(mut map) = MAIN_CHUNKS.lock() {
-        map.insert(plugin_id.to_string(), chunk);
+/// Register a compilable chunk for breakpoints (`source` is the Luau chunk name, e.g. `@counter`).
+pub fn register_chunk(plugin_id: &str, source: &str, chunk: Function) {
+    if let Ok(mut map) = CHUNKS.lock() {
+        map.entry(plugin_id.to_string())
+            .or_default()
+            .insert(source.to_string(), chunk);
     }
 }
 
-pub fn clear_main_chunk(plugin_id: &str) {
-    if let Ok(mut map) = MAIN_CHUNKS.lock() {
+/// Backward-compatible: register the plugin main chunk as `@<plugin_id>`.
+pub fn register_main_chunk(plugin_id: &str, chunk: Function) {
+    register_chunk(plugin_id, &format!("@{plugin_id}"), chunk);
+}
+
+pub fn clear_chunks(plugin_id: &str) {
+    if let Ok(mut map) = CHUNKS.lock() {
         map.remove(plugin_id);
     }
+}
+
+fn resolve_chunk(plugin_id: &str, source: &str) -> Result<Function, String> {
+    let map = CHUNKS.lock().map_err(|e| e.to_string())?;
+    let plugin_chunks = map.get(plugin_id).ok_or_else(|| {
+        format!("no chunks registered for '{plugin_id}' (start session before breakpoints)")
+    })?;
+    if let Some(f) = plugin_chunks.get(source) {
+        return Ok(f.clone());
+    }
+    // Allow bare module names (`helpers`) as well as `@helpers`.
+    let alt = if source.starts_with('@') {
+        source[1..].to_string()
+    } else {
+        format!("@{source}")
+    };
+    if let Some(f) = plugin_chunks.get(&alt) {
+        return Ok(f.clone());
+    }
+    // Empty / "main" → main chunk.
+    if source.is_empty() || source == "main" {
+        let main = format!("@{plugin_id}");
+        if let Some(f) = plugin_chunks.get(&main) {
+            return Ok(f.clone());
+        }
+    }
+    Err(format!(
+        "no chunk '{source}' for '{plugin_id}' (known: {})",
+        plugin_chunks.keys().cloned().collect::<Vec<_>>().join(", ")
+    ))
 }
 
 pub fn is_attached(plugin_id: &str) -> bool {
@@ -100,21 +151,45 @@ pub fn attach(plugin_id: &str, lua: &Lua) -> Result<(), String> {
             lua: lua.clone(),
             attached: true,
             skip_next_break: false,
-            step_requested: false,
+            step_from_line: None,
             last_pause: None,
             paused_thread: None,
             breakpoints: Vec::new(),
+            pause_kind: PauseKind::Event,
         },
     );
     Ok(())
 }
 
+/// Declare which entrypoint is about to run (or is parked).
+pub fn set_pause_kind(plugin_id: &str, kind: PauseKind) {
+    if let Ok(mut state) = STATE.lock() {
+        if let Some(dbg) = state.get_mut(plugin_id) {
+            dbg.pause_kind = kind;
+        }
+    }
+}
+
+pub fn pause_kind(plugin_id: &str) -> PauseKind {
+    STATE
+        .lock()
+        .ok()
+        .and_then(|s| s.get(plugin_id).map(|d| d.pause_kind))
+        .unwrap_or(PauseKind::Event)
+}
+
 pub fn detach(plugin_id: &str) -> Result<(), String> {
     let mut state = STATE.lock().map_err(|e| e.to_string())?;
     if let Some(dbg) = state.remove(plugin_id) {
+        if let Some(ref thread) = dbg.paused_thread {
+            let _ = ffi::set_single_step_thread(&dbg.lua, thread, false);
+        }
         ffi::unregister_vm(&dbg.lua);
-        let _ = ffi::set_single_step(&dbg.lua, false);
     }
+    super::notify::complete_waiter(
+        plugin_id,
+        Err("debugger detached while waiting for continue".into()),
+    );
     Ok(())
 }
 
@@ -126,17 +201,9 @@ pub fn set_breakpoint(plugin_id: &str, source: &str, line: i32) -> Result<i32, S
     if !dbg.attached {
         return Err("debugger not attached".into());
     }
-    let chunk = MAIN_CHUNKS
-        .lock()
-        .map_err(|e| e.to_string())?
-        .get(plugin_id)
-        .cloned()
-        .ok_or_else(|| {
-            format!("no main chunk registered for '{plugin_id}' (start session before breakpoints)")
-        })?;
-    let _ = source; // Luau BP is per-function; main chunk covers nested lines.
+    let chunk = resolve_chunk(plugin_id, source)?;
     let placed = ffi::function_breakpoint(&dbg.lua, &chunk, line, true)?
-        .ok_or_else(|| format!("no executable code at line {line}"))?;
+        .ok_or_else(|| format!("no executable code at line {line} in {source}"))?;
     drop(state);
     if let Ok(mut state) = STATE.lock() {
         if let Some(dbg) = state.get_mut(plugin_id) {
@@ -151,13 +218,7 @@ pub fn clear_breakpoint(plugin_id: &str, source: &str, line: i32) -> Result<(), 
     let dbg = state
         .get(plugin_id)
         .ok_or_else(|| format!("debugger not attached to '{plugin_id}'"))?;
-    let chunk = MAIN_CHUNKS
-        .lock()
-        .map_err(|e| e.to_string())?
-        .get(plugin_id)
-        .cloned()
-        .ok_or_else(|| format!("no main chunk for '{plugin_id}'"))?;
-    let _ = source;
+    let chunk = resolve_chunk(plugin_id, source)?;
     let _ = ffi::function_breakpoint(&dbg.lua, &chunk, line, false)?;
     Ok(())
 }
@@ -177,9 +238,21 @@ pub(crate) fn should_skip_break(plugin_id: &str) -> bool {
     }
 }
 
+/// True when a step hook still reports the line we stepped from (stay running).
+pub(crate) fn should_ignore_step_line(plugin_id: &str, line: i32) -> bool {
+    let Ok(state) = STATE.lock() else {
+        return false;
+    };
+    let Some(dbg) = state.get(plugin_id) else {
+        return false;
+    };
+    matches!(dbg.step_from_line, Some(from) if from == line)
+}
+
 pub(crate) fn record_pause(plugin_id: &str, snapshot: PauseSnapshot) {
     if let Ok(mut state) = STATE.lock() {
         if let Some(dbg) = state.get_mut(plugin_id) {
+            dbg.step_from_line = None;
             dbg.last_pause = Some(snapshot);
         }
     }
@@ -225,6 +298,7 @@ fn snapshot_to_info(snap: &PauseSnapshot) -> DebugPauseInfo {
                     .map(|l| LocalValue {
                         name: l.name.clone(),
                         value: l.value.clone(),
+                        kind: l.kind.clone(),
                     })
                     .collect(),
             })
@@ -264,11 +338,14 @@ pub fn step_into(plugin_id: &str) -> Result<ContinueResult, String> {
 #[derive(Debug)]
 pub enum ContinueResult {
     Paused(DebugPauseInfo),
-    Finished(mlua::Value),
+    Finished {
+        value: mlua::Value,
+        kind: PauseKind,
+    },
 }
 
 fn resume_paused(plugin_id: &str, step: bool) -> Result<ContinueResult, String> {
-    let (lua, thread) = {
+    let (lua, thread, kind) = {
         let mut state = STATE.lock().map_err(|e| e.to_string())?;
         let dbg = state
             .get_mut(plugin_id)
@@ -277,16 +354,19 @@ fn resume_paused(plugin_id: &str, step: bool) -> Result<ContinueResult, String> 
             .paused_thread
             .take()
             .ok_or_else(|| "not paused".to_string())?;
-        dbg.skip_next_break = true; // step past current breakpoint line
-        dbg.step_requested = step;
-        (dbg.lua.clone(), thread)
+        let last_reason = dbg.last_pause.as_ref().map(|s| s.reason);
+        let last_line = dbg
+            .last_pause
+            .as_ref()
+            .and_then(|s| s.frames.first().map(|f| f.line));
+        // Only skip a re-hit of LOP_BREAK when leaving a breakpoint pause.
+        dbg.skip_next_break = matches!(last_reason, Some(PauseReason::Breakpoint));
+        dbg.step_from_line = if step { last_line } else { None };
+        (dbg.lua.clone(), thread, dbg.pause_kind)
     };
 
-    if step {
-        ffi::set_single_step(&lua, true)?;
-    } else {
-        ffi::set_single_step(&lua, false)?;
-    }
+    // Must target the coroutine Thread — Luau singlestep is per-lua_State.
+    ffi::set_single_step_thread(&lua, &thread, step)?;
 
     let resume_result = thread.resume::<mlua::MultiValue>(());
     match thread.status() {
@@ -298,9 +378,10 @@ fn resume_paused(plugin_id: &str, step: bool) -> Result<ContinueResult, String> 
             if let Some(dbg) = state.get_mut(plugin_id) {
                 dbg.last_pause = None;
                 dbg.paused_thread = None;
+                dbg.pause_kind = PauseKind::Event;
             }
-            let _ = ffi::set_single_step(&lua, false);
-            Ok(ContinueResult::Finished(value))
+            let _ = ffi::set_single_step_thread(&lua, &thread, false);
+            Ok(ContinueResult::Finished { value, kind })
         }
         mlua::ThreadStatus::Resumable => {
             let _ = resume_result;
@@ -328,5 +409,10 @@ pub(crate) fn on_entrypoint_yielded(
     thread: Thread,
 ) -> Result<DebugPauseInfo, String> {
     store_paused_thread(plugin_id, thread);
-    take_pause_info(plugin_id).ok_or_else(|| "paused without snapshot".into())
+    let info = take_pause_info(plugin_id)
+        .ok_or_else(|| "paused without snapshot".to_string())?;
+    if let Ok(json) = serde_json::to_string(&info) {
+        super::notify::notify_pause(plugin_id, &json);
+    }
+    Ok(info)
 }

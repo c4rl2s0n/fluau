@@ -157,6 +157,11 @@ pub fn setup_example_runtime() -> Result<(), String> {
 /// Idempotent setup for FRB init / tests.
 pub fn ensure_runtime() {
     INIT.call_once(|| {
+        let _ = env_logger::Builder::from_env(
+            env_logger::Env::default().default_filter_or("debug"),
+        )
+        .target(env_logger::Target::Stdout)
+        .try_init();
         if let Err(e) = setup_example_runtime() {
             eprintln!("lua_plugin demo setup failed: {e}");
         }

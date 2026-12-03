@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.9
+
+- Optional `debug-runtime` feature: Luau breakpoints, step-into, stack/locals
+  (including upvalues), pause stream + completion waiter, coroutine pause
+  returning `debug_pause_json` / finished `PluginResponse` on continue.
+- Step-into sets `singlestep` on the paused coroutine thread and advances to
+  the next source line.
+- Entrypoint invoke seam keeps production on sync `Function::call`.
+- Harden Lua→JSON pass-throughs (intents, widgets, capability results): parse,
+  validate, re-serialize; reject malformed plugin JSON text.
+- Depends on `fluau_macros` 0.1.3 (PermissionGate on every `#[host_module]`
+  Lua binding).
+
 ## 0.1.8
 
 - Plugin ARB `strings` global: register string bundles, inject before sandbox,

@@ -175,6 +175,11 @@ class PluginHostController extends ChangeNotifier {
   }
 
   void _applyResponse(PluginResponseDto response) {
+    applyResponse(response);
+  }
+
+  /// Apply a plugin round result (event, render, or finished debug continue).
+  void applyResponse(PluginResponseDto response) {
     if (response.isDebugPaused) {
       debugPauseJson = response.debugPauseJson;
       // Keep prior widget tree while paused mid-round.
@@ -182,6 +187,7 @@ class PluginHostController extends ChangeNotifier {
       return;
     }
     debugPauseJson = null;
+    error = null;
     if (response.widgetJson.isNotEmpty) {
       widgetJson = response.widgetJson;
     }
@@ -189,6 +195,7 @@ class PluginHostController extends ChangeNotifier {
       lastProvidedResult = value;
       onProvideResult?.call(value);
     }
+    _notify();
   }
 
   void _notify() {

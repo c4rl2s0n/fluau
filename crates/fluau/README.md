@@ -9,6 +9,7 @@ Sandboxed Luau plugin runtime for Flutter hosts. Pair with the
 | Feature | Purpose |
 |---------|---------|
 | `runtime` (default) | Session, sandbox, PermissionGate, HostApi registry, re-exported macros |
+| `debug-runtime` | Optional Luau breakpoints, step-into, stack/locals, pause stream |
 | `stub-gen` | Emit `host.d.luau` stubs from annotated HostAPI sources in `build.rs` |
 
 With `runtime`, this crate also re-exports **`mlua`** and **`serde_json`**

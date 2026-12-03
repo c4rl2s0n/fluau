@@ -253,26 +253,34 @@ class PluginRegistryLoader {
     return value.map((e) => e.toString()).toList();
   }
 
+  /// Asset keys available in the app bundle (Flutter 3.38+ has no AssetManifest.json).
+  static Future<List<String>> _listAssetKeys() async {
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    return manifest.listAssets();
+  }
+
   /// Load `strings/*.arb` (or `l10n/*.arb`) next to the plugin manifest.
   static Future<PluginArbBundle?> _loadArbBundle(
     String packageDir,
     Map<String, dynamic> map,
   ) async {
     final localeToArb = <String, String>{};
+    List<String> keys;
+    try {
+      keys = await _listAssetKeys();
+    } catch (_) {
+      return null;
+    }
     for (final dirName in const ['strings', 'l10n']) {
       final prefix =
           packageDir.isEmpty ? '$dirName/' : '$packageDir/$dirName/';
-      try {
-        final manifestJson = await rootBundle.loadString('AssetManifest.json');
-        final assets = jsonDecode(manifestJson) as Map<String, dynamic>;
-        for (final key in assets.keys) {
-          if (!key.startsWith(prefix) || !key.endsWith('.arb')) continue;
-          final file = key.substring(prefix.length);
-          if (file.contains('/')) continue;
-          final locale = file.substring(0, file.length - 4);
-          localeToArb[locale] = await rootBundle.loadString(key);
-        }
-      } catch (_) {}
+      for (final key in keys) {
+        if (!key.startsWith(prefix) || !key.endsWith('.arb')) continue;
+        final file = key.substring(prefix.length);
+        if (file.contains('/')) continue;
+        final locale = file.substring(0, file.length - 4);
+        localeToArb[locale] = await rootBundle.loadString(key);
+      }
       if (localeToArb.isNotEmpty) break;
     }
     if (localeToArb.isEmpty) return null;
@@ -306,10 +314,9 @@ class PluginRegistryLoader {
 
     if (packageDir.isEmpty) return modules;
     try {
-      final manifestJson = await rootBundle.loadString('AssetManifest.json');
-      final assets = jsonDecode(manifestJson) as Map<String, dynamic>;
+      final keys = await _listAssetKeys();
       final prefix = '$packageDir/lib/';
-      for (final key in assets.keys) {
+      for (final key in keys) {
         if (!key.startsWith(prefix) || !key.endsWith('.lua')) continue;
         final file = key.substring(prefix.length);
         final name = file.endsWith('.lua')

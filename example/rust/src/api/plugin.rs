@@ -265,9 +265,31 @@ pub fn stop_plugin(plugin_id: String) -> Result<(), String> {
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn render_plugin(plugin_id: String) -> Result<String, String> {
+pub fn render_plugin(plugin_id: String) -> Result<PluginResponse, String> {
     ensure();
-    core::render_plugin(&plugin_id)
+    core::render_plugin(&plugin_id).map(Into::into)
+}
+
+/// Rust-first async render: parks on breakpoints and waits until continue finishes.
+pub fn render_plugin_await_debug(plugin_id: String) -> Result<PluginResponse, String> {
+    ensure();
+    core::render_plugin_await_debug(&plugin_id).map(Into::into)
+}
+
+/// Subscribe to out-of-band debugger pause events.
+///
+/// Payload per event: JSON `{ "pluginId": "...", "pause": { ... } }`.
+pub fn debug_pause_events(sink: crate::frb_generated::StreamSink<String>) {
+    ensure();
+    fluau::debug_set_pause_listener(Some(std::sync::Arc::new(move |plugin_id, pause_json| {
+        let payload = serde_json::json!({
+            "pluginId": plugin_id,
+            "pause": serde_json::from_str::<serde_json::Value>(pause_json)
+                .unwrap_or(serde_json::Value::Null),
+        })
+        .to_string();
+        let _ = sink.add(payload);
+    })));
 }
 
 /// Async so crypto + HTTP work does not block the Flutter UI isolate.
@@ -303,6 +325,13 @@ pub fn list_host_api_info() -> Vec<HostApiInfo> {
             summary: e.summary,
         })
         .collect()
+}
+
+/// Registered main + module source texts for a debugger source pane (JSON).
+#[flutter_rust_bridge::frb(sync)]
+pub fn get_plugin_sources(plugin_id: String) -> Result<String, String> {
+    ensure();
+    core::get_plugin_sources_json(&plugin_id)
 }
 
 // --- Optional debugger (requires fluau `debug-runtime`) ---
@@ -346,34 +375,14 @@ pub fn debug_locals(plugin_id: String, frame: u32) -> Result<String, String> {
     serde_json::to_string(&locals).map_err(|e| e.to_string())
 }
 
-/// Resume after pause. Returns JSON: `{ "status": "paused"|"finished", ... }`.
+/// Resume after pause. Returns JSON: `{ "status": "paused"|"finished", "pause"?, "widgetJson"? }`.
 pub fn debug_continue(plugin_id: String) -> Result<String, String> {
     ensure();
-    match fluau::debug_continue(&plugin_id)? {
-        fluau::DebugContinueResult::Paused(info) => Ok(serde_json::json!({
-            "status": "paused",
-            "pause": info,
-        })
-        .to_string()),
-        fluau::DebugContinueResult::Finished(_) => Ok(serde_json::json!({
-            "status": "finished",
-        })
-        .to_string()),
-    }
+    fluau::debug_continue_round(&plugin_id)
 }
 
 /// Single-step then pause. Same result shape as [`debug_continue`].
 pub fn debug_step_into(plugin_id: String) -> Result<String, String> {
     ensure();
-    match fluau::debug_step_into(&plugin_id)? {
-        fluau::DebugContinueResult::Paused(info) => Ok(serde_json::json!({
-            "status": "paused",
-            "pause": info,
-        })
-        .to_string()),
-        fluau::DebugContinueResult::Finished(_) => Ok(serde_json::json!({
-            "status": "finished",
-        })
-        .to_string()),
-    }
+    fluau::debug_step_into_round(&plugin_id)
 }

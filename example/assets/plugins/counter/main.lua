@@ -18,7 +18,7 @@ function render()
         text = strings.increment,
         onPressed = function()
           count = count + 1
-          host.log.debug("debug")
+          host.log.debug(strings.title)
         end,
       },
       ui.Button {

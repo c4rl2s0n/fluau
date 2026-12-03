@@ -182,6 +182,8 @@ pub fn try_invoke_action(
     };
 
     let lua_event = json_to_lua(lua, event).map_err(|e| e.to_string())?;
+    #[cfg(feature = "debug-runtime")]
+    crate::debug::set_pause_kind(plugin_id, crate::debug::PauseKind::Event);
     match crate::invoke::invoke_function(lua, plugin_id, func, lua_event)
         .map_err(|e| format!("action handler failed: {e}"))?
     {

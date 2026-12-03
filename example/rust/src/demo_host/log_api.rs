@@ -1,14 +1,9 @@
 //! `host.log` module — trait contract + Host impl.
 
 use fluau::host_module;
-
 use fluau::Host;
-use fluau::PermissionGate;
 
-#[host_module(
-    id = "log",
-    summary = "Diagnostic logging to the host"
-)]
+#[host_module(id = "log", summary = "Diagnostic logging to the host")]
 pub trait HostLog {
     #[lua(name = "debug")]
     fn debug(&self, message: String);
@@ -25,30 +20,18 @@ pub trait HostLog {
 
 impl HostLog for Host {
     fn debug(&self, message: String) {
-        if PermissionGate::require(&self.plugin_id, "log").is_err() {
-            return;
-        }
-        eprintln!("[debug] [{}] {message}", self.plugin_id);
+        log::debug!(target: "fluau.plugin", "[{}] {message}", self.plugin_id);
     }
 
     fn info(&self, message: String) {
-        if PermissionGate::require(&self.plugin_id, "log").is_err() {
-            return;
-        }
-        eprintln!("[info] [{}] {message}", self.plugin_id);
+        log::info!(target: "fluau.plugin", "[{}] {message}", self.plugin_id);
     }
 
     fn warn(&self, message: String) {
-        if PermissionGate::require(&self.plugin_id, "log").is_err() {
-            return;
-        }
-        eprintln!("[warn] [{}] {message}", self.plugin_id);
+        log::warn!(target: "fluau.plugin", "[{}] {message}", self.plugin_id);
     }
 
     fn error(&self, message: String) {
-        if PermissionGate::require(&self.plugin_id, "log").is_err() {
-            return;
-        }
-        eprintln!("[error] [{}] {message}", self.plugin_id);
+        log::error!(target: "fluau.plugin", "[{}] {message}", self.plugin_id);
     }
 }

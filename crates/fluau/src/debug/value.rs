@@ -7,4 +7,6 @@ use serde_json::Value as JsonValue;
 pub struct LocalValue {
     pub name: String,
     pub value: JsonValue,
+    /// `"local"` or `"upvalue"`.
+    pub kind: String,
 }

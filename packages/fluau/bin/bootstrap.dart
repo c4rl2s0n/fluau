@@ -887,8 +887,30 @@ pub fn stop_plugin(plugin_id: String) -> Result<(), String> {
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn render_plugin(plugin_id: String) -> Result<String, String> {
-    core::render_plugin(&plugin_id)
+pub fn render_plugin(plugin_id: String) -> Result<PluginResponse, String> {
+    core::render_plugin(&plugin_id).map(Into::into)
+}
+
+/// Rust-first async render: parks on breakpoints and waits until continue finishes.
+pub fn render_plugin_await_debug(plugin_id: String) -> Result<PluginResponse, String> {
+    ensure();
+    core::render_plugin_await_debug(&plugin_id).map(Into::into)
+}
+
+/// Subscribe to out-of-band debugger pause events.
+///
+/// Payload per event: JSON `{ "pluginId": "...", "pause": { ... } }`.
+pub fn debug_pause_events(sink: crate::frb_generated::StreamSink<String>) {
+    ensure();
+    fluau::debug_set_pause_listener(Some(std::sync::Arc::new(move |plugin_id, pause_json| {
+        let payload = serde_json::json!({
+            "pluginId": plugin_id,
+            "pause": serde_json::from_str::<serde_json::Value>(pause_json)
+                .unwrap_or(serde_json::Value::Null),
+        })
+        .to_string();
+        let _ = sink.add(payload);
+    })));
 }
 
 pub fn plugin_on_event(
@@ -922,6 +944,12 @@ pub fn list_host_api_info() -> Vec<HostApiInfo> {
             summary: e.summary,
         })
         .collect()
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn get_plugin_sources(plugin_id: String) -> Result<String, String> {
+    ensure();
+    core::get_plugin_sources_json(&plugin_id)
 }
 ''';
 
@@ -1006,8 +1034,27 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
   void stopPlugin(String pluginId) => frb.stopPlugin(pluginId: pluginId);
 
   @override
-  String renderPlugin(String pluginId) =>
-      frb.renderPlugin(pluginId: pluginId);
+  PluginResponseDto renderPlugin(String pluginId) {
+    final r = frb.renderPlugin(pluginId: pluginId);
+    return PluginResponseDto(
+      widgetJson: r.widgetJson,
+      provideResults: r.provideResults,
+      debugPauseJson: r.debugPauseJson,
+    );
+  }
+
+  @override
+  Future<PluginResponseDto> renderPluginAwaitDebug(String pluginId) async {
+    final r = await frb.renderPluginAwaitDebug(pluginId: pluginId);
+    return PluginResponseDto(
+      widgetJson: r.widgetJson,
+      provideResults: r.provideResults,
+      debugPauseJson: r.debugPauseJson,
+    );
+  }
+
+  @override
+  Stream<String> debugPauseEvents() => frb.debugPauseEvents();
 
   @override
   Future<PluginResponseDto> pluginOnEvent({
@@ -1044,6 +1091,10 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
       .listHostApiInfo()
       .map((i) => HostApiInfoDto(id: i.id, summary: i.summary))
       .toList();
+
+  @override
+  String getPluginSources(String pluginId) =>
+      frb.getPluginSources(pluginId: pluginId);
 
   @override
   void debugAttach(String pluginId) => frb.debugAttach(pluginId: pluginId);

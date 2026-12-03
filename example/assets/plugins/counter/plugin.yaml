@@ -2,6 +2,8 @@ id: counter
 name: Counter
 version: 0.1.0
 main: main.lua
+permissions:
+  host: ["log"]
 locales:
   default: en
   supported: [en, de]

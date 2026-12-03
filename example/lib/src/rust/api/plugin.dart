@@ -83,8 +83,20 @@ void startPlugin({required String pluginId, required String script}) => RustLib
 void stopPlugin({required String pluginId}) =>
     RustLib.instance.api.crateApiPluginStopPlugin(pluginId: pluginId);
 
-String renderPlugin({required String pluginId}) =>
+PluginResponse renderPlugin({required String pluginId}) =>
     RustLib.instance.api.crateApiPluginRenderPlugin(pluginId: pluginId);
+
+/// Rust-first async render: parks on breakpoints and waits until continue finishes.
+Future<PluginResponse> renderPluginAwaitDebug({required String pluginId}) =>
+    RustLib.instance.api.crateApiPluginRenderPluginAwaitDebug(
+      pluginId: pluginId,
+    );
+
+/// Subscribe to out-of-band debugger pause events.
+///
+/// Payload per event: JSON `{ "pluginId": "...", "pause": { ... } }`.
+Stream<String> debugPauseEvents() =>
+    RustLib.instance.api.crateApiPluginDebugPauseEvents();
 
 /// Async so crypto + HTTP work does not block the Flutter UI isolate.
 Future<PluginResponse> pluginOnEvent({
@@ -110,6 +122,10 @@ Future<String> callPlugin({
 
 List<HostApiInfo> listHostApiInfo() =>
     RustLib.instance.api.crateApiPluginListHostApiInfo();
+
+/// Registered main + module source texts for a debugger source pane (JSON).
+String getPluginSources({required String pluginId}) =>
+    RustLib.instance.api.crateApiPluginGetPluginSources(pluginId: pluginId);
 
 void debugAttach({required String pluginId}) =>
     RustLib.instance.api.crateApiPluginDebugAttach(pluginId: pluginId);
@@ -145,7 +161,7 @@ String debugLocals({required String pluginId, required int frame}) => RustLib
     .api
     .crateApiPluginDebugLocals(pluginId: pluginId, frame: frame);
 
-/// Resume after pause. Returns JSON: `{ "status": "paused"|"finished", ... }`.
+/// Resume after pause. Returns JSON: `{ "status": "paused"|"finished", "pause"?, "widgetJson"? }`.
 Future<String> debugContinue({required String pluginId}) =>
     RustLib.instance.api.crateApiPluginDebugContinue(pluginId: pluginId);
 

@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:fluau/debug.dart';
 import 'package:fluau/fluau.dart';
+import 'package:flutter/material.dart';
+import 'package:luatest/debugger/debug_shell.dart';
 import 'package:luatest/fluau/widget_serializers.g.dart';
 
-/// Side-by-side plugin preview + fluau debugger shell for the `counter` plugin.
+/// Side-by-side plugin preview + example debugger for the `counter` plugin.
 class DebuggerDemoPage extends StatefulWidget {
   const DebuggerDemoPage({super.key});
 
@@ -16,9 +17,8 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
 
   late final FluauDebugController _debug;
   late final PluginHostController _host;
-  final _lineController = TextEditingController(text: '20');
-  String? _bpStatus;
   bool _wasPaused = false;
+  bool _rustRenderBusy = false;
 
   @override
   void initState() {
@@ -33,6 +33,7 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
   Future<void> _boot() async {
     try {
       await _host.startRegistered();
+      await _debug.loadSources();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -49,11 +50,35 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
   }
 
   void _onDebugChanged() {
-    // After continue/step finishes the paused round, refresh the preview.
     if (_wasPaused && !_debug.paused) {
-      _host.onEvent({'type': 'bootstrap'});
+      final response = _debug.finishedResponse;
+      if (response != null) {
+        _host.applyResponse(response);
+      }
     }
     _wasPaused = _debug.paused;
+  }
+
+  Future<void> _runRustRender() async {
+    setState(() => _rustRenderBusy = true);
+    try {
+      if (!_debug.attached) {
+        await _debug.attach();
+      }
+      final response = await _debug.runRenderAwaitDebug();
+      if (!mounted) return;
+      _host.applyResponse(response);
+      if (_debug.paused) {
+        // Still parked — stream already armed the UI; Future completes after continue.
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Rust render failed: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _rustRenderBusy = false);
+    }
   }
 
   @override
@@ -62,28 +87,10 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
     _debug.removeListener(_onDebugChanged);
     _host.dispose();
     _debug.dispose();
-    _lineController.dispose();
     try {
       LuaPluginBridge.instance.stopPlugin(_pluginId);
     } catch (_) {}
     super.dispose();
-  }
-
-  Future<void> _setBreakpoint() async {
-    final line = int.tryParse(_lineController.text.trim());
-    if (line == null) {
-      setState(() => _bpStatus = 'Enter a valid line number');
-      return;
-    }
-    try {
-      if (!_debug.attached) {
-        await _debug.attach();
-      }
-      final placed = _debug.setBreakpoint('@$_pluginId', line);
-      setState(() => _bpStatus = 'Breakpoint at line $placed');
-    } catch (e) {
-      setState(() => _bpStatus = e.toString());
-    }
   }
 
   @override
@@ -98,55 +105,20 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
       },
     );
 
-    final bpPanel = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Breakpoint (counter main.lua — try line 20 for increment)',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              SizedBox(
-                width: 72,
-                child: TextField(
-                  controller: _lineController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    labelText: 'Line',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _setBreakpoint,
-                child: const Text('Set BP'),
-              ),
-            ],
-          ),
-          if (_bpStatus != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(_bpStatus!, style: Theme.of(context).textTheme.bodySmall),
-            ),
-          const SizedBox(height: 4),
-          Text(
-            'Attach, set a breakpoint, then tap Increment in the preview.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-      ),
-    );
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Plugin debugger'),
         actions: [
+          TextButton(
+            onPressed: _rustRenderBusy ? null : _runRustRender,
+            child: _rustRenderBusy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Run render (Rust)'),
+          ),
           IconButton(
             tooltip: 'Restart plugin session',
             onPressed: () async {
@@ -155,16 +127,15 @@ class _DebuggerDemoPageState extends State<DebuggerDemoPage> {
               } catch (_) {}
               await _debug.detach().catchError((_) {});
               await _host.startRegistered();
-              setState(() => _bpStatus = null);
+              await _debug.loadSources();
             },
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-      body: FluauDebugShell(
+      body: DebugShell(
         controller: _debug,
         preview: preview,
-        breakpointPanel: bpPanel,
       ),
     );
   }

@@ -78,8 +78,27 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
   void stopPlugin(String pluginId) => frb.stopPlugin(pluginId: pluginId);
 
   @override
-  String renderPlugin(String pluginId) =>
-      frb.renderPlugin(pluginId: pluginId);
+  PluginResponseDto renderPlugin(String pluginId) {
+    final r = frb.renderPlugin(pluginId: pluginId);
+    return PluginResponseDto(
+      widgetJson: r.widgetJson,
+      provideResults: r.provideResults,
+      debugPauseJson: r.debugPauseJson,
+    );
+  }
+
+  @override
+  Future<PluginResponseDto> renderPluginAwaitDebug(String pluginId) async {
+    final r = await frb.renderPluginAwaitDebug(pluginId: pluginId);
+    return PluginResponseDto(
+      widgetJson: r.widgetJson,
+      provideResults: r.provideResults,
+      debugPauseJson: r.debugPauseJson,
+    );
+  }
+
+  @override
+  Stream<String> debugPauseEvents() => frb.debugPauseEvents();
 
   @override
   Future<PluginResponseDto> pluginOnEvent({
@@ -116,6 +135,10 @@ class FrbLuaPluginBridge implements LuaPluginBridge {
       .listHostApiInfo()
       .map((i) => HostApiInfoDto(id: i.id, summary: i.summary))
       .toList();
+
+  @override
+  String getPluginSources(String pluginId) =>
+      frb.getPluginSources(pluginId: pluginId);
 
   @override
   void debugAttach(String pluginId) => frb.debugAttach(pluginId: pluginId);
