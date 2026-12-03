@@ -1,0 +1,31 @@
+name: fluau_ide
+description: >-
+  Plugin Luau IDE seams for fluau hosts — document store, language service,
+  workspace facade, and editor chrome. Language intelligence comes from an
+  embedded Luau LSP transport (host-supplied), not a child process.
+version: 0.1.0
+homepage: https://github.com/c4rl2s0n/fluau
+repository: https://github.com/c4rl2s0n/fluau
+publish_to: none
+
+environment:
+  sdk: ^3.12.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  fluau:
+    path: ../fluau
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  re_editor: ^0.10.0
+  re_highlight: ^0.0.3
+  yaml: ^3.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

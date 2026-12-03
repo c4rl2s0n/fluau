@@ -36,9 +36,14 @@ dependencies:
   cupertino_icons: ^1.0.8
   flutter_rust_bridge: 2.13.0
   flutter_rust_bridge_hooks: 2.13.0
+  flutter_driver:
+    sdk: flutter
   yaml: ^3.1.4
   fluau:
     path: ../packages/fluau
+  fluau_ide:
+    path: ../packages/fluau_ide
+  path_provider: ^2.1.5
 
 dev_dependencies:
   flutter_test:
@@ -75,7 +80,9 @@ flutter:
     # Directory entries are not recursive — list each folder that holds files.
     - assets/plugins/counter/
     - assets/plugins/counter/strings/
+    - assets/plugins/counter/_types/
     - assets/plugins/echo_form/
+    - assets/plugins/_types/
     # Explicit yaml manifests (also covered by directory entries above).
     - assets/plugins/counter/plugin.yaml
     - assets/plugins/echo_form/plugin.yaml

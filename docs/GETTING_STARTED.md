@@ -100,6 +100,7 @@ Details: [host/INTEGRATION.md](host/INTEGRATION.md). Full config guide:
 | Host APIs | [host/EXTEND_HOST_API.md](host/EXTEND_HOST_API.md) |
 | Plugin permissions (host) | [host/PLUGIN_PERMISSIONS.md](host/PLUGIN_PERMISSIONS.md) |
 | Plugin debugger | [host/DEBUGGER.md](host/DEBUGGER.md) |
+| Plugin IDE (editor) | [host/IDE.md](host/IDE.md) |
 | Plugin ARB / `strings` | [plugin/STRINGS.md](plugin/STRINGS.md) |
 | Capabilities | [capabilities/OVERVIEW.md](capabilities/OVERVIEW.md) |
 | When to regenerate | [codegen/WHEN_TO_RUN.md](codegen/WHEN_TO_RUN.md) |

@@ -9,6 +9,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
 fluau = { path = "../../crates/fluau", version = "0.1.9", features = ["debug-runtime"] }
+fluau_ide_lsp = { path = "../../crates/fluau_ide_lsp" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 lazy_static = "1.4"

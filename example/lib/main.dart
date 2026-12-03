@@ -1,15 +1,20 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_driver/driver_extension.dart';
 import 'package:fluau/fluau.dart';
 import 'package:luatest/debugger_demo_page.dart';
 import 'package:luatest/fluau/fluau_bridge.g.dart';
 import 'package:luatest/fluau/widget_serializers.g.dart';
+import 'package:luatest/ide/ide_demo_page.dart';
 import 'package:luatest/src/rust/frb_generated.dart';
 
 late PluginPermissionController permissions;
 
 Future<void> main() async {
+  if (const bool.fromEnvironment('ENABLE_FLUTTER_DRIVER')) {
+    enableFlutterDriverExtension();
+  }
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
   LuaPluginBridge.bind(FrbLuaPluginBridge());
@@ -130,6 +135,19 @@ class _PluginDemoPageState extends State<PluginDemoPage> {
           title: const Text('Lua Plugin PoC'),
           actions: [
             IconButton(
+              key: const ValueKey('open_plugin_ide'),
+              tooltip: 'Plugin IDE',
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => IdeDemoPage(pluginId: _pluginId),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.code),
+            ),
+            IconButton(
+              key: const ValueKey('open_plugin_debugger'),
               tooltip: 'Plugin debugger',
               onPressed: () {
                 Navigator.of(context).push(
